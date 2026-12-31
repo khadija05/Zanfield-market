@@ -1,0 +1,13 @@
+{
+  "name": "ZANFIELD MARKET",
+  "short_name": "ZANFIELD",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#eaeded",
+  "theme_color": "#065f46",
+  "icons": [
+    { "src": "/logo.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any" },
+    { "src": "/logo.jpg", "sizes": "192x192", "type": "image/jpeg", "purpose": "any" }
+  ]
+}
