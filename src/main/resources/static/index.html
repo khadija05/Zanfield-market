@@ -81,7 +81,7 @@ let PRODUCTS=[],user=null;
 try{user=JSON.parse(localStorage.getItem('zanfieldUser')||'null')}catch(e){}
 let cart={},qtys={},orders=[],users=[],report=null,view='shop',authMode='login',busy=false;
 let searchText='',categoryFilter='',editingProductId=null;
-let screenshotData='',screenshotFile=null;
+let screenshotData='',screenshotFile=null,productImageData='';
 const $=id=>document.getElementById(id);
 const fmt=n=>'Tsh '+Number(n||0).toLocaleString();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -285,7 +285,9 @@ ${staff?`<div class="card"><h2>🛍️ Bidhaa - Ongeza / Badili Bei</h2>
 <input id="pOldPrice" type="number" min="0" placeholder="Bei ya zamani (si lazima)">
 <input id="pStock" type="number" min="0" placeholder="Idadi iliyopo mfano 20">
 <input id="pIcon" placeholder="Emoji mfano 🐐">
-<input id="pImage" placeholder="Link ya picha https://...">
+<p style="font-weight:900">📸 Picha ya bidhaa (chagua kutoka simuni):</p>
+<input id="pImageFile" type="file" accept="image/*" onchange="previewProductImage(this)">
+<img id="pImagePreview" style="display:none;width:100%;border-radius:16px;margin:8px 0">
 <textarea id="pDescription" placeholder="Maelezo ya bidhaa"></textarea>
 <button onclick="saveProduct()">💾 Hifadhi Bidhaa</button>
 <button class="ghost" onclick="clearProductForm()">Futa Form</button>
@@ -322,25 +324,46 @@ el.innerHTML=PRODUCTS.map(p=>`<div class="item row">
 <a href="#" onclick="editProduct(${p.id});return false">✏️ Badili</a>
 ${user.role=='OWNER'?' • <a href="#" style="color:#dc2626" onclick="delProduct('+p.id+');return false">Futa</a>':''}
 </span></div>`).join('')||'Hakuna bidhaa.'}
+function previewProductImage(input){
+let file=input.files[0];if(!file)return;
+let reader=new FileReader();
+reader.onload=e=>{
+let img=new Image();
+img.onload=()=>{
+let canvas=document.createElement('canvas');
+let scale=Math.min(1,800/img.width);
+canvas.width=img.width*scale;canvas.height=img.height*scale;
+canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+productImageData=canvas.toDataURL('image/jpeg',0.75);
+let preview=$('pImagePreview');
+preview.src=productImageData;preview.style.display='block';
+};
+img.src=e.target.result;
+};
+reader.readAsDataURL(file)}
 function editProduct(id){let p=PRODUCTS.find(x=>x.id==id);if(!p)return;
 editingProductId=id;
 $('pName').value=p.name;$('pCategory').value=p.category;$('pPrice').value=p.price;
 $('pOldPrice').value=p.old_price||'';$('pStock').value=p.stock;
-$('pIcon').value=p.icon||'';$('pImage').value=p.image||'';
+$('pIcon').value=p.icon||'';
+productImageData=p.image||'';
+if(productImageData){let preview=$('pImagePreview');preview.src=productImageData;preview.style.display='block'}
 $('pDescription').value=p.description||'';
 window.scrollTo(0,0);alert('Badili bei au taarifa, kisha bonyeza Hifadhi Bidhaa')}
 function clearProductForm(){editingProductId=null;
-['pName','pCategory','pPrice','pOldPrice','pStock','pIcon','pImage','pDescription']
-.forEach(id=>{if($(id))$(id).value=''})}
+['pName','pCategory','pPrice','pOldPrice','pStock','pIcon','pDescription']
+.forEach(id=>{if($(id))$(id).value=''});
+productImageData='';
+if($('pImagePreview'))$('pImagePreview').style.display='none';
+if($('pImageFile'))$('pImageFile').value=''}
 async function saveProduct(){
 let body={name:$('pName').value.trim(),category:$('pCategory').value.trim()||'Bidhaa',
 price:+$('pPrice').value||0,oldPrice:+$('pOldPrice').value||0,
 stock:+$('pStock').value||0,icon:$('pIcon').value.trim()||'🛒',
-image:$('pImage').value.trim(),description:$('pDescription').value.trim()};
+image:productImageData,description:$('pDescription').value.trim()};
 if(body.name.length<2)return alert('Weka jina la bidhaa');
 if(body.price<=0)return alert('Bei si sahihi');
 if(body.stock<0)return alert('Stock si sahihi');
-if(body.image&&!body.image.startsWith('https://'))return alert('Link ya picha ianze na https://');
 let r=editingProductId?await api('/products/'+editingProductId,'PUT',body)
 :await api('/products','POST',body);
 if(r.error)return alert(r.error);
