@@ -32,10 +32,10 @@ public class ZanfieldController {
         jdbc.execute("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TIMESTAMP DEFAULT NOW())");
         jdbc.execute("CREATE TABLE IF NOT EXISTS products (id SERIAL PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL, price NUMERIC NOT NULL, old_price NUMERIC DEFAULT 0, stock INT NOT NULL DEFAULT 0, icon TEXT DEFAULT '🛒', image TEXT DEFAULT '', description TEXT DEFAULT '')");
         jdbc.execute("CREATE TABLE IF NOT EXISTS orders (id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id), name TEXT NOT NULL, phone TEXT NOT NULL, address TEXT NOT NULL, note TEXT DEFAULT '', items TEXT NOT NULL, total NUMERIC NOT NULL, status TEXT NOT NULL DEFAULT 'MPYA', payment_screenshot TEXT DEFAULT '', created_at TIMESTAMP DEFAULT NOW())");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS order_status_history (id SERIAL PRIMARY KEY, order_id INT NOT NULL REFERENCES orders(id) ON DELETE CASCADE, status TEXT NOT NULL, created_at TIMESTAMP DEFAULT NOW())");
         jdbc.execute("CREATE TABLE IF NOT EXISTS system_settings (id INT PRIMARY KEY, locked BOOLEAN NOT NULL DEFAULT FALSE, lock_message TEXT, payment_due DATE)");
         jdbc.update("INSERT INTO system_settings (id, locked, lock_message) VALUES (1, FALSE, ?) ON CONFLICT (id) DO NOTHING",
             "Mfumo umefungwa kwa muda. Tafadhali lipa ada ya mfumo ili uendelee kutumia.");
-
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM products", Integer.class);
         if (count == null || count == 0) {
             seed("Mbuzi","Mbuzi",180000,200000,20,"🐐","https://images.unsplash.com/photo-1524024973431-2ad916746881?w=800","Mbuzi mwenye afya nzuri");
@@ -158,7 +158,7 @@ public class ZanfieldController {
             return error("Namba ya simu au password si sahihi");
         var user=rows.get(0);
         if(Boolean.TRUE.equals(user.get("is_blocked")))
-            return error("Akaunti yako imezuiwa. Wasiliana na mmiliki wa mfumo 0712 085 115");
+            return error("Akaunti yako imezuiwa. Wasiliana na mmiliki wa mfumo 0778 709 707");
         if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
         return loginResponse(user);
     }
@@ -199,7 +199,7 @@ public class ZanfieldController {
 
     private Map<String,Object> validateProduct(Map<String,Object> body){
         String image=str(body,"image");
-        String prefix="data:"+"image/";
+        String prefix="data:[STRIPPED]
         if(str(body,"name").length()<2) return error("Weka jina la bidhaa");
         if(num(body,"price")<=0) return error("Bei si sahihi");
         if(num(body,"stock")<0) return error("Stock si sahihi");
@@ -249,8 +249,9 @@ public class ZanfieldController {
         var user=requireUser(auth);
         if(user==null) return error("Ingia kwanza");
         if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
-        if(isStaff(user)) return jdbc.queryForList("SELECT * FROM orders ORDER BY id DESC");
-        return jdbc.queryForList("SELECT * FROM orders WHERE user_id=? ORDER BY id DESC",user.get("id"));
+        String sql="SELECT o.*, COALESCE((SELECT string_agg(h.status||'|'||TO_CHAR(h.created_at,'DD/MM/YYYY HH24:MI'), E'\\n' ORDER BY h.id) FROM order_status_history h WHERE h.order_id=o.id),'') AS status_history FROM orders o ";
+        if(isStaff(user)) return jdbc.queryForList(sql+"ORDER BY o.id DESC");
+        return jdbc.queryForList(sql+"WHERE o.user_id=? ORDER BY o.id DESC",user.get("id"));
     }
 
     @PostMapping("/orders") @Transactional
@@ -260,14 +261,13 @@ public class ZanfieldController {
         if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
         String name=str(body,"name"), phone=normalizePhone(str(body,"phone")),
                address=str(body,"address"), note=str(body,"note"), screenshot=str(body,"paymentScreenshot");
-        String prefix="data:"+"image/";
+        String prefix="data:[STRIPPED]
         if(name.length()<3) return error("Weka jina lako kamili");
         if(!validPhone(phone)) return error("Namba ya simu si sahihi");
         if(address.length()<3) return error("Weka mahali pa kufikishiwa");
         if(!screenshot.startsWith(prefix)) return error("Pakia screenshot ya malipo kwanza");
         if(screenshot.length()>2_800_000) return error("Screenshot ni kubwa sana");
         if(!(body.get("items") instanceof List<?> items)||items.isEmpty()) return error("Chagua bidhaa kwanza");
-
         long total=0; StringBuilder text=new StringBuilder();
         for(Object o:items){
             if(!(o instanceof Map<?,?> raw)) return error("Bidhaa si sahihi");
@@ -287,6 +287,7 @@ public class ZanfieldController {
         Long orderId=jdbc.queryForObject(
             "INSERT INTO orders (user_id,name,phone,address,note,items,total,status,payment_screenshot) VALUES (?,?,?,?,?,?,?,'MPYA',?) RETURNING id",
             Long.class,user==null?null:user.get("id"),name,phone,address,note,text.toString().trim(),total,screenshot);
+        jdbc.update("INSERT INTO order_status_history (order_id,status) VALUES (?,'MPYA')",orderId);
         Map<String,Object> out=new HashMap<>();
         out.put("message","Order imepokelewa"); out.put("orderId",orderId);
         out.put("items",text.toString().trim()); out.put("total",total);
@@ -302,7 +303,9 @@ public class ZanfieldController {
         String status=str(body,"status");
         if(!List.of("MPYA","IMELIPWA","INASAFIRISHWA","IMEFIKA","IMEFUTWA").contains(status))
             return error("Status si sahihi");
-        jdbc.update("UPDATE orders SET status=? WHERE id=?",status,id);
+        int changed=jdbc.update("UPDATE orders SET status=? WHERE id=?",status,id);
+        if(changed==0) return error("Order haikupatikana");
+        jdbc.update("INSERT INTO order_status_history (order_id,status) VALUES (?,?)",id,status);
         return Map.of("message","Status imebadilishwa");
     }
 
@@ -333,6 +336,8 @@ public class ZanfieldController {
         out.put("summary",jdbc.queryForList("SELECT COUNT(*) AS orders,COALESCE(SUM(total),0) AS total,COALESCE(AVG(total),0) AS average FROM orders "+where,args));
         out.put("byStatus",jdbc.queryForList("SELECT status,COUNT(*) AS orders,COALESCE(SUM(total),0) AS total FROM orders "+where+" GROUP BY status ORDER BY status",args));
         out.put("byDay",jdbc.queryForList("SELECT DATE(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total),0) AS total FROM orders "+where+" GROUP BY DATE(created_at) ORDER BY day DESC LIMIT 30",args));
+        out.put("byMonth",jdbc.queryForList("SELECT TO_CHAR(DATE_TRUNC('month',created_at),'MM/YYYY') AS month,COUNT(*) AS orders,COALESCE(SUM(total),0) AS total,COALESCE(SUM(total),0)*0.05 AS commission FROM orders "+where+" GROUP BY DATE_TRUNC('month',created_at) ORDER BY DATE_TRUNC('month',created_at) DESC LIMIT 24",args));
+        out.put("thisMonth",jdbc.queryForList("SELECT COUNT(*) AS orders,COALESCE(SUM(total),0) AS total,COALESCE(SUM(total),0)*0.05 AS commission FROM orders "+where+" AND DATE_TRUNC('month',created_at)=DATE_TRUNC('month',NOW())",args));
         return out;
     }
 
