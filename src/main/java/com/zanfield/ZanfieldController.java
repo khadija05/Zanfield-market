@@ -83,6 +83,10 @@ public class ZanfieldController {
         try{ return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))); }
         catch(Exception e){ throw new RuntimeException(e); }
     }
+    private boolean isImageData(String v){
+        String prefix="data:"+"image/";
+        return v!=null && v.startsWith(prefix) && v.contains(";base64,");
+    }
     private Map<String,Object> requireUser(String auth){
         if(auth==null||!auth.startsWith("Bearer ")) return null;
         var rows=jdbc.queryForList("SELECT u.id,u.name,u.phone,u.role,u.is_blocked FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?",auth.substring(7).trim());
@@ -199,11 +203,10 @@ public class ZanfieldController {
 
     private Map<String,Object> validateProduct(Map<String,Object> body){
         String image=str(body,"image");
-        String prefix="data:[STRIPPED]
         if(str(body,"name").length()<2) return error("Weka jina la bidhaa");
         if(num(body,"price")<=0) return error("Bei si sahihi");
         if(num(body,"stock")<0) return error("Stock si sahihi");
-        if(!image.isEmpty()&&!image.startsWith("https://")&&!image.startsWith(prefix)) return error("Picha si sahihi");
+        if(!image.isEmpty()&&!image.startsWith("https://")&&!isImageData(image)) return error("Picha si sahihi");
         if(image.length()>2_800_000) return error("Picha ni kubwa sana");
         return null;
     }
@@ -261,11 +264,10 @@ public class ZanfieldController {
         if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
         String name=str(body,"name"), phone=normalizePhone(str(body,"phone")),
                address=str(body,"address"), note=str(body,"note"), screenshot=str(body,"paymentScreenshot");
-        String prefix="data:[STRIPPED]
         if(name.length()<3) return error("Weka jina lako kamili");
         if(!validPhone(phone)) return error("Namba ya simu si sahihi");
         if(address.length()<3) return error("Weka mahali pa kufikishiwa");
-        if(!screenshot.startsWith(prefix)) return error("Pakia screenshot ya malipo kwanza");
+        if(!isImageData(screenshot)) return error("Pakia screenshot ya malipo kwanza");
         if(screenshot.length()>2_800_000) return error("Screenshot ni kubwa sana");
         if(!(body.get("items") instanceof List<?> items)||items.isEmpty()) return error("Chagua bidhaa kwanza");
         long total=0; StringBuilder text=new StringBuilder();
