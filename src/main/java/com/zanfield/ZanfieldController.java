@@ -199,10 +199,11 @@ public class ZanfieldController {
 
     private Map<String,Object> validateProduct(Map<String,Object> body){
         String image=str(body,"image");
+        String prefix="data:"+"image/";
         if(str(body,"name").length()<2) return error("Weka jina la bidhaa");
         if(num(body,"price")<=0) return error("Bei si sahihi");
         if(num(body,"stock")<0) return error("Stock si sahihi");
-        if(!image.isEmpty()&&!image.startsWith("https://")&&!image.startsWith("data:[STRIPPED] return error("Picha si sahihi");
+        if(!image.isEmpty()&&!image.startsWith("https://")&&!image.startsWith(prefix)) return error("Picha si sahihi");
         if(image.length()>2_800_000) return error("Picha ni kubwa sana");
         return null;
     }
@@ -259,10 +260,11 @@ public class ZanfieldController {
         if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
         String name=str(body,"name"), phone=normalizePhone(str(body,"phone")),
                address=str(body,"address"), note=str(body,"note"), screenshot=str(body,"paymentScreenshot");
+        String prefix="data:"+"image/";
         if(name.length()<3) return error("Weka jina lako kamili");
         if(!validPhone(phone)) return error("Namba ya simu si sahihi");
         if(address.length()<3) return error("Weka mahali pa kufikishiwa");
-        if(!screenshot.startsWith("data:[STRIPPED] return error("Pakia screenshot ya malipo kwanza");
+        if(!screenshot.startsWith(prefix)) return error("Pakia screenshot ya malipo kwanza");
         if(screenshot.length()>2_800_000) return error("Screenshot ni kubwa sana");
         if(!(body.get("items") instanceof List<?> items)||items.isEmpty()) return error("Chagua bidhaa kwanza");
 
