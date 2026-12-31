@@ -77,7 +77,7 @@ table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border-bottom:1px 
 const PAY='0712085115';
 let PRODUCTS=[],user=null;
 try{user=JSON.parse(localStorage.getItem('zanfieldUser')||'null')}catch(e){}
-let cart={},qtys={},orders=[],users=[],report=null,view='shop',authMode='login',busy=false;
+let cart={},qtys={},orders=[],users=[],report=null,view=localStorage.getItem('zanfieldView')||'shop',authMode='login',busy=false;
 let searchText='',categoryFilter='',editingProductId=null;
 let screenshotData='',screenshotFile=null,productImageData='';
 let systemLocked=false,lockMessage='',paymentDue='';
@@ -133,6 +133,7 @@ ${paymentDue?'<p>Tarehe ya mwisho ya kulipa: <b>'+esc(String(paymentDue).slice(0
 <button class="white" onclick="authMode='login';view='auth';render()">Ingia Mmiliki wa Mfumo</button>
 </div></div>`}
 function render(){nav();window.scrollTo(0,0);
+localStorage.setItem('zanfieldView',view);
 if(systemLocked&&!isSystemOwner()&&view!='auth')return renderLocked();
 if(view=='auth')return renderAuth();
 if(view=='dashboard')return renderDashboard();
@@ -203,7 +204,7 @@ Jina: ZANFIELD MARKET<br>Kiasi: <span id="payTotal">Tsh 0</span></div>
 <p><b>iPhone Safari:</b> bonyeza <b>Share</b>, chagua <b>Add to Home Screen</b>, kisha <b>Add</b>.</p>
 <p><b>Laptop:</b> bonyeza icon ya <b>Install</b> kwenye address bar.</p></details>
 <details><summary>💳 Nalipaje?</summary><p>Lipa M-Pesa <b>${PAY}</b>, pakia screenshot, tuma order. Order inahifadhiwa kwenye mfumo.</p></details>
-<details><summary>🔐 Taarifa zangu ni salama?</summary><p>Ndiyo. Ukikaa dakika 1 bila kufanya chochote, mfumo unakutoa wenyewe.</p></details>
+<details><summary>🔐 Taarifa zangu ni salama?</summary><p>Ndiyo. Ukikaa dakika 30 bila kufanya chochote, mfumo unakutoa wenyewe.</p></details>
 </div></div>
 <div class="footer"><b>ZANFIELD <span>MARKET</span></b><br>Mbuzi, mayai, maziwa, kuku na kuchi.<br>📞 0712 085 115<br>© ZANFIELD MARKET</div>`;
 renderCart()}
@@ -245,13 +246,15 @@ async function logout(){
 clearTimeout(idleTimer);
 await api('/logout','POST',{});
 user=null;orders=[];users=[];report=null;
-localStorage.removeItem('zanfieldUser');view='shop';render()}
+localStorage.removeItem('zanfieldUser');localStorage.removeItem('zanfieldView');view='shop';render()}
 async function openDashboard(){
 if(!user){authMode='login';view='auth';return render()}
 await checkSystemStatus();
 if(systemLocked&&!isSystemOwner()){view='shop';return render()}
 let r=await api('/orders');
-if(r.error){alert(r.error);user=null;localStorage.removeItem('zanfieldUser');view='auth';return render()}
+if(r.error){
+if(String(r.error).includes('Backend haijibu')){alert(r.error);return}
+alert(r.error);user=null;localStorage.removeItem('zanfieldUser');localStorage.removeItem('zanfieldView');view='auth';return render()}
 orders=r;
 let rep=await api('/reports');report=rep.error?null:rep;
 if(isSystemOwner()){let u=await api('/users');users=u.error?[]:u}
@@ -560,16 +563,18 @@ function resetIdleTimer(){
 clearTimeout(idleTimer);
 if(!user)return;
 idleTimer=setTimeout(async()=>{
-alert('Umetolewa kwenye mfumo kwa sababu hukufanya chochote kwa dakika 1. Ingia tena.');
-await logout()},60000)}
+alert('Umetolewa kwenye mfumo kwa sababu hukufanya chochote kwa dakika 30. Ingia tena.');
+await logout()},1800000)}
 ['click','touchstart','keydown','mousemove','scroll'].forEach(e=>
 document.addEventListener(e,resetIdleTimer,{passive:true}));
 setInterval(async()=>{
 if(!user)return;
 let r=await api('/heartbeat','POST',{});
-if(r.error){alert(r.error);await logout()}
+if(r.error&&!String(r.error).includes('Backend haijibu')){alert(r.error);await logout()}
 },30000);
-(async()=>{await checkSystemStatus();resetIdleTimer();render();loadProducts()})();
+(async()=>{await checkSystemStatus();resetIdleTimer();
+if(user&&view=='dashboard'){await openDashboard()}else{render()}
+loadProducts()})();
 if('serviceWorker' in navigator){
 window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js'))}
 let installPrompt=null;
