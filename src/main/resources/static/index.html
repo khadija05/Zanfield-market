@@ -20,8 +20,7 @@
 .hero{background:linear-gradient(120deg,#022c22e6,#065f46cc),url('https://images.unsplash.com/photo-1500595046743-cd271d694d30?w=1400') center/cover;color:#fff;padding:70px 22px 95px}
 .heroInner{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:1.1fr .9fr;gap:28px;align-items:center}
 .hero h1{font-size:46px;line-height:1.12;margin:0 0 14px}.hero h1 span{color:#fbbf24}
-.hero p{font-size:19px;line-height:1.65}
-.hero img{width:100%;border-radius:22px;box-shadow:0 25px 50px #0006}
+.hero p{font-size:19px;line-height:1.65}.hero img{width:100%;border-radius:22px;box-shadow:0 25px 50px #0006}
 .hero button{width:auto;padding:15px 28px;margin-right:8px}
 .mission{background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;padding:26px;border-radius:16px;margin:-65px 14px 18px;position:relative;box-shadow:0 20px 40px #f59e0b44}
 .wrap{max-width:1100px;margin:0 auto;padding:0 14px}
@@ -35,7 +34,7 @@
 .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
 .product{background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 8px 24px #0f172a16;text-align:center;padding-bottom:18px}
 .product img{width:100%;height:190px;object-fit:cover}
-.product h3{color:#0f172a;margin:14px 10px 4px;font-size:20px}.product .price{color:#b12704;font-weight:900;font-size:22px}
+.product h3{margin:14px 10px 4px;font-size:20px}.product .price{color:#b12704;font-weight:900;font-size:22px}
 .product .qty{width:88%;margin-left:auto;margin-right:auto}
 .product>button{width:88%;background:#ffd814;color:#111;border-radius:999px}
 .deal{background:#cc0c39;color:#fff;display:inline-block;padding:4px 10px;border-radius:6px;font-weight:900;font-size:13px}
@@ -56,13 +55,14 @@ button:disabled{opacity:.55}
 .values{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .value{background:#fff;border-radius:14px;padding:26px 20px;text-align:center;box-shadow:0 8px 24px #0f172a12}
 .value i{font-size:36px;font-style:normal}.value h3{color:#065f46}
-details{background:#f8fafc;border:1px solid #e8eef5;border-radius:14px;padding:16px;margin:10px 0;text-align:left}
-summary{font-weight:900;cursor:pointer;color:#065f46;font-size:17px}
-details p{line-height:1.8}
+details{background:#f8fafc;border:1px solid #e8eef5;border-radius:14px;padding:16px;margin:10px 0}
+summary{font-weight:900;cursor:pointer;color:#065f46;font-size:17px}details p{line-height:1.8}
 table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border-bottom:1px solid #e5edf5;padding:10px;text-align:left}
 .bar{position:fixed;bottom:0;left:0;right:0;background:#131921;color:#fff;box-shadow:0 -8px 30px #0f172a33;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;z-index:19}
 .bar b{font-size:22px;color:#fbbf24}.bar button{width:auto;padding:13px 24px;margin:0;background:#ffd814;color:#111}
 .footer{background:#131921;color:#fff;text-align:center;padding:36px 22px;line-height:1.9}.footer span{color:#fbbf24}
+.locked{background:#7f1d1d;color:#fff;text-align:center;padding:60px 22px;margin:26px 14px;border-radius:22px}
+.locked h1{font-size:40px;margin:10px 0}.locked p{font-size:19px;line-height:1.7}
 @media(max-width:800px){.grid{grid-template-columns:1fr 1fr}}
 @media(max-width:650px){.heroInner,.values{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.hero h1{font-size:36px}.counters{grid-template-columns:1fr 1fr}}
 </style></head><body>
@@ -71,8 +71,7 @@ table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border-bottom:1px 
 <div class="searchbar"><input id="topSearch" placeholder="🔍 Tafuta mbuzi, kuku, maziwa...">
 <button class="orange" onclick="doSearch()">Tafuta</button></div>
 <div id="navBtns"></div></div>
-<div class="cats" id="cats"></div>
-<div id="root"></div>
+<div class="cats" id="cats"></div><div id="root"></div>
 <div class="bar" id="bar"><div>🧺 Kikapu<br><b id="barTotal">Tsh 0</b></div>
 <button onclick="goCheckout()">Maliza Order ➜</button></div>
 <script>
@@ -82,30 +81,33 @@ try{user=JSON.parse(localStorage.getItem('zanfieldUser')||'null')}catch(e){}
 let cart={},qtys={},orders=[],users=[],report=null,view='shop',authMode='login',busy=false;
 let searchText='',categoryFilter='',editingProductId=null;
 let screenshotData='',screenshotFile=null,productImageData='';
+let systemLocked=false,lockMessage='',paymentDue='';
 const $=id=>document.getElementById(id);
 const fmt=n=>'Tsh '+Number(n||0).toLocaleString();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const roleName=r=>({OWNER:'👑 Mmiliki',SELLER:'🧑‍💼 Muuzaji',CUSTOMER:'🛒 Mteja'}[r]||r);
+const roleName=r=>({SYSTEM_OWNER:'🛡️ Mmiliki wa Mfumo',OWNER:'👑 Mmiliki',SELLER:'🧑‍💼 Muuzaji',CUSTOMER:'🛒 Mteja'}[r]||r);
+const isSystemOwner=()=>user&&user.role=='SYSTEM_OWNER';
+const isOwner=()=>user&&(user.role=='OWNER'||user.role=='SYSTEM_OWNER');
+const isStaff=()=>user&&['OWNER','SELLER','SYSTEM_OWNER'].includes(user.role);
 const validPhone=p=>/^(0[67]\d{8}|255[67]\d{8}|\+255[67]\d{8})$/.test(String(p).replace(/[\s-]/g,''));
 function headers(){return user&&user.token?{'Authorization':'Bearer '+user.token}:{}}
 async function api(url,method='GET',body){
-try{let r=await fetch('/api/zanfield'+url,{method,
-headers:{'Content-Type':'application/json',...headers()},
-body:body?JSON.stringify(body):null});
+try{let r=await fetch('/api/zanfield'+url,{method,headers:{'Content-Type':'application/json',...headers()},body:body?JSON.stringify(body):null});
 return await r.json().catch(()=>({error:'Backend haijibu, subiri dakika 1 ujaribu tena'}))}
 catch(e){return{error:'Backend haijibu, subiri dakika 1 ujaribu tena'}}}
+async function checkSystemStatus(){
+let r=await api('/system-status');
+if(!r.error){systemLocked=!!r.locked;lockMessage=r.message||'';paymentDue=r.paymentDue||''}}
 async function loadProducts(){
 let r=await api('/products');
 if(!r.error&&Array.isArray(r))PRODUCTS=r;
 PRODUCTS.forEach(p=>{if(!qtys[p.id])qtys[p.id]=1});
 renderCats();
 if(view=='shop')renderShop();
-if(view=='dashboard')renderProductList();
-}
+if(view=='dashboard')renderProductList()}
 function renderCats(){
 let cats=['Zote',...new Set(PRODUCTS.map(p=>p.category))];
-$('cats').innerHTML=cats.map(c=>
-`<a onclick="categoryFilter='${c=='Zote'?'':c.replace(/'/g,"\\'")}';view='shop';render()">${esc(c)}</a>`).join('')
+$('cats').innerHTML=cats.map(c=>`<a onclick="categoryFilter='${c=='Zote'?'':c.replace(/'/g,"\\'")}';view='shop';render()">${esc(c)}</a>`).join('')
 +'<a onclick="view=\'shop\';render();setTimeout(()=>document.getElementById(\'maswali\')?.scrollIntoView({behavior:\'smooth\'}),100)">📲 Download App</a>'}
 function doSearch(){searchText=$('topSearch').value.trim().toLowerCase();view='shop';render();
 setTimeout(()=>$('bidhaa')?.scrollIntoView({behavior:'smooth'}),100)}
@@ -113,17 +115,25 @@ function nav(){
 $('navBtns').innerHTML=user
 ?`<button class="orange" onclick="openDashboard()">${roleName(user.role)}</button><button class="ghost" onclick="logout()">Toka</button>`
 :`<button class="orange" onclick="authMode='login';view='auth';render()">Ingia</button><button onclick="authMode='register';view='auth';render()">Jisajili</button>`}
+function renderLocked(){
+$('bar').style.display='none';
+$('root').innerHTML=`<div class="wrap"><div class="locked"><div style="font-size:64px">🔒</div>
+<h1>Mfumo Umefungwa</h1>
+<p>${esc(lockMessage||'Mfumo umefungwa kwa muda. Tafadhali lipa ada ya mfumo ili uendelee kutumia.')}</p>
+${paymentDue?'<p>Tarehe ya mwisho ya kulipa: <b>'+esc(String(paymentDue).slice(0,10))+'</b></p>':''}
+<p>📞 Wasiliana na mmiliki wa mfumo: <b>0712 085 115</b></p>
+<button class="white" onclick="authMode='login';view='auth';render()">Ingia Mmiliki wa Mfumo</button>
+</div></div>`}
 function render(){nav();window.scrollTo(0,0);
+if(systemLocked&&!isSystemOwner()&&view!='auth')return renderLocked();
 if(view=='auth')return renderAuth();
 if(view=='dashboard')return renderDashboard();
 renderShop()}
-function visibleProducts(){
-return PRODUCTS.filter(p=>
+function visibleProducts(){return PRODUCTS.filter(p=>
 (!categoryFilter||p.category==categoryFilter)&&
 (!searchText||String(p.name+' '+p.category).toLowerCase().includes(searchText)))}
 function renderShop(){
-$('bar').style.display='flex';
-let list=visibleProducts();
+$('bar').style.display='flex';let list=visibleProducts();
 $('root').innerHTML=`
 <div class="hero"><div class="heroInner"><div>
 <h1>Mbuzi, Kuku na Maziwa <span>Bora Kabisa</span></h1>
@@ -168,41 +178,24 @@ Jina: ZANFIELD MARKET<br>Kiasi: <span id="payTotal">Tsh 0</span></div>
 <p style="font-weight:900">📸 Pakia screenshot ya malipo hapa:</p>
 <input id="screenshot" type="file" accept="image/png,image/jpeg,image/webp" onchange="previewScreenshot(this)">
 <img id="screenshotPreview" style="display:none;width:100%;border-radius:16px;margin:8px 0">
-<p style="text-align:center">Screenshot itahifadhiwa kwenye mfumo na kutumwa WhatsApp.</p>
 <button class="wa" onclick="order(this)">🟢 Tuma Order + Screenshot WhatsApp</button>
 <button class="ghost" onclick="clearCart()">Futa Kikapu</button></div>
 <div class="sectionTitle" id="maswali"><small>MASWALI</small><h2>Maswali Yanayoulizwa Sana</h2></div>
 <div class="card">
 <details open><summary>📲 Ninaidownload vipi app ya ZANFIELD MARKET?</summary>
-<p><b>Kwa Android (Chrome):</b></p>
-<p>1. Fungua link ya ZANFIELD MARKET kwa <b>Chrome</b><br>
-2. Subiri sekunde chache, button ya machungwa <b>📲 Install ZANFIELD MARKET kwenye Simu</b> itajitokeza chini<br>
-3. Bonyeza hiyo button, kisha bonyeza <b>Install</b><br>
-4. App itaonekana kwenye simu yako kama app nyingine</p>
-<p><b>Kama button haijatokea:</b> bonyeza nukta tatu <b>⋮</b> juu kulia kwenye Chrome, chagua <b>Install app</b> au <b>Add to Home screen</b>, kisha <b>Install</b>.</p>
-<p><b>Kwa iPhone (Safari):</b></p>
-<p>1. Fungua link kwa <b>Safari</b><br>
-2. Bonyeza button ya <b>Share</b> chini<br>
-3. Chagua <b>Add to Home Screen</b><br>
-4. Bonyeza <b>Add</b></p>
-<p><b>Kwa Laptop (Chrome/Edge):</b></p>
-<p>Bonyeza icon ya <b>Install</b> kulia kwenye address bar, kisha <b>Install</b>. Icon ya ZANFIELD itatokea Desktop.</p>
-</details>
-<details><summary>💳 Nalipaje?</summary>
-<p>Lipa kwa M-Pesa kwenda <b>${PAY}</b>, pakia screenshot kwenye mfumo, kisha tuma order WhatsApp.</p></details>
-<details><summary>🛒 Ninaorder vipi?</summary>
-<p>Chagua bidhaa, bonyeza <b>Weka Kikapu</b>, jaza jina, simu na mahali, lipa M-Pesa, pakia screenshot, kisha tuma order.</p></details>
-<details><summary>🔐 Taarifa zangu ni salama?</summary>
-<p>Ndiyo. Ukiingia, unaona order na report zako tu. Mteja mwingine haoni taarifa zako. Ukikaa dakika 1 bila kufanya chochote, mfumo unakutoa wenyewe.</p></details>
-</div>
-</div>
+<p><b>Android Chrome:</b> fungua link, bonyeza <b>📲 Install ZANFIELD MARKET</b>, kisha <b>Install</b>. Kama button haijatokea, bonyeza <b>⋮</b> kisha <b>Install app</b>.</p>
+<p><b>iPhone Safari:</b> bonyeza <b>Share</b>, chagua <b>Add to Home Screen</b>, kisha <b>Add</b>.</p>
+<p><b>Laptop:</b> bonyeza icon ya <b>Install</b> kwenye address bar.</p></details>
+<details><summary>💳 Nalipaje?</summary><p>Lipa M-Pesa <b>${PAY}</b>, pakia screenshot, tuma order WhatsApp.</p></details>
+<details><summary>🔐 Taarifa zangu ni salama?</summary><p>Ndiyo. Ukikaa dakika 1 bila kufanya chochote, mfumo unakutoa wenyewe.</p></details>
+</div></div>
 <div class="footer"><b>ZANFIELD <span>MARKET</span></b><br>Mbuzi, mayai, maziwa, kuku na kuchi.<br>📞 0712 085 115<br>© ZANFIELD MARKET</div>`;
 renderCart()}
 function renderAuth(){
 $('bar').style.display='none';
 $('root').innerHTML=`<div class="wrap" style="margin-top:26px"><div class="card">
 <h2 style="text-align:center;color:#065f46">${authMode=='login'?'🔐 Ingia ZANFIELD':'✨ Jisajili ZANFIELD'}</h2>
-<p style="text-align:center">Mmiliki, Muuzaji na Mteja wote wanaingia hapa. Taarifa zako ni zako tu.</p>
+<p style="text-align:center">Mmiliki wa Mfumo, Mmiliki, Muuzaji na Mteja wote wanaingia hapa.</p>
 ${authMode=='register'?'<input id="aName" placeholder="Jina lako kamili">':''}
 <input id="aPhone" inputmode="tel" placeholder="Namba ya simu mfano 0712345678">
 <input id="aPassword" type="password" placeholder="Password ${authMode=='register'?'(herufi 6 au zaidi)':''}">
@@ -217,8 +210,7 @@ let phone=$('aPhone').value.trim(),password=$('aPassword').value;
 if(!validPhone(phone))return alert('Namba ya simu si sahihi, mfano 0712345678');
 if(authMode=='register'){
 if($('aName').value.trim().length<3)return alert('Weka jina kamili');
-if(password.length<6)return alert('Password iwe herufi 6 au zaidi');
-}
+if(password.length<6)return alert('Password iwe herufi 6 au zaidi')}
 if(!password)return alert('Weka password');
 busy=true;btn.disabled=true;btn.innerText='⏳ Subiri...';
 let body={phone,password};
@@ -227,7 +219,8 @@ let r=await api(authMode=='login'?'/login':'/register','POST',body);
 busy=false;
 if(r.error)return alert(r.error);
 user=r;localStorage.setItem('zanfieldUser',JSON.stringify(user));
-resetIdleTimer();
+await checkSystemStatus();resetIdleTimer();
+if(systemLocked&&!isSystemOwner()){view='shop';return render()}
 alert('Karibu '+user.name+' - '+roleName(user.role));
 openDashboard()}
 async function logout(){
@@ -237,38 +230,49 @@ user=null;orders=[];users=[];report=null;
 localStorage.removeItem('zanfieldUser');view='shop';render()}
 async function openDashboard(){
 if(!user){authMode='login';view='auth';return render()}
+await checkSystemStatus();
+if(systemLocked&&!isSystemOwner()){view='shop';return render()}
 let r=await api('/orders');
 if(r.error){alert(r.error);user=null;localStorage.removeItem('zanfieldUser');view='auth';return render()}
 orders=r;
 let rep=await api('/reports');report=rep.error?null:rep;
-if(user.role=='OWNER'){let u=await api('/users');users=u.error?[]:u}
-await loadProducts();
-view='dashboard';render()}
+if(isSystemOwner()){let u=await api('/users');users=u.error?[]:u}
+await loadProducts();view='dashboard';render()}
+async function setSystemLock(locked){
+if(!confirm(locked?'Unafunga mfumo wote? Mteja hataweza kuingia wala kununua.':'Unafungua mfumo?'))return;
+let r=await api('/system-lock','PUT',{locked,message:$('lockMessage').value.trim(),paymentDue:$('paymentDue').value||null});
+if(r.error)return alert(r.error);
+await checkSystemStatus();alert(r.message);openDashboard()}
+function systemOwnerHtml(){
+if(!isSystemOwner())return '';
+return `<div class="card" style="border:3px solid #dc2626">
+<h2>🛡️ Ukurasa wa Mmiliki wa Mfumo</h2>
+<p>Hali ya mfumo: <b>${systemLocked?'🔒 UMEFUNGWA':'🔓 UMEFUNGULIWA'}</b></p>
+<p>Asipokulipa, funga mfumo. Wewe tu unaweza kuingia na kuufungua.</p>
+<textarea id="lockMessage" placeholder="Ujumbe wa kuonyesha ukiufunga">${esc(lockMessage||'Mfumo umefungwa kwa muda. Tafadhali lipa ada ya mfumo ili uendelee kutumia.')}</textarea>
+<label><b>Tarehe ya mwisho ya kulipa:</b></label>
+<input id="paymentDue" type="date" value="${esc(String(paymentDue||'').slice(0,10))}">
+<button class="red" onclick="setSystemLock(true)">🔒 Funga Mfumo</button>
+<button onclick="setSystemLock(false)">🔓 Fungua Mfumo</button></div>`}
 function reportHtml(){
 if(!report)return '';
-let staff=user.role=='OWNER'||user.role=='SELLER';
-let s=(report.summary&&report.summary[0])||{orders:0,total:0,average:0};
+let staff=isStaff(),s=(report.summary&&report.summary[0])||{orders:0,total:0,average:0};
 return `<div class="card"><h2>📊 Report ${staff?'ya Mauzo':'Yangu'}</h2>
 <div class="stats">
 <div class="stat">Order<b>${s.orders}</b></div>
 <div class="stat">${staff?'Mauzo Yote':'Matumizi Yangu'}<b>${fmt(s.total)}</b></div>
-<div class="stat">Wastani wa Order<b>${fmt(Math.round(s.average||0))}</b></div></div>
-<h3>Kwa Status</h3>
-<table><tr><th>Status</th><th>Order</th><th>Jumla</th></tr>
-${(report.byStatus||[]).map(r=>`<tr><td>${esc(r.status)}</td><td>${r.orders}</td><td>${fmt(r.total)}</td></tr>`).join('')||'<tr><td colspan="3">Hakuna data</td></tr>'}
-</table>
-<h3>Kwa Siku</h3>
-<table><tr><th>Tarehe</th><th>Order</th><th>Jumla</th></tr>
-${(report.byDay||[]).map(r=>`<tr><td>${esc(String(r.day).slice(0,10))}</td><td>${r.orders}</td><td>${fmt(r.total)}</td></tr>`).join('')||'<tr><td colspan="3">Hakuna data</td></tr>'}
-</table>
+<div class="stat">Wastani<b>${fmt(Math.round(s.average||0))}</b></div></div>
+<h3>Kwa Status</h3><table><tr><th>Status</th><th>Order</th><th>Jumla</th></tr>
+${(report.byStatus||[]).map(r=>`<tr><td>${esc(r.status)}</td><td>${r.orders}</td><td>${fmt(r.total)}</td></tr>`).join('')||'<tr><td colspan="3">Hakuna data</td></tr>'}</table>
+<h3>Kwa Siku</h3><table><tr><th>Tarehe</th><th>Order</th><th>Jumla</th></tr>
+${(report.byDay||[]).map(r=>`<tr><td>${esc(String(r.day).slice(0,10))}</td><td>${r.orders}</td><td>${fmt(r.total)}</td></tr>`).join('')||'<tr><td colspan="3">Hakuna data</td></tr>'}</table>
 <button class="orange" onclick="exportOrders()">📄 Pakua Report (CSV)</button>
 <button class="blue" onclick="window.print()">🖨️ Print Report</button></div>`}
 function renderDashboard(){
-$('bar').style.display='none';
-let staff=user.role=='OWNER'||user.role=='SELLER';
+$('bar').style.display='none';let staff=isStaff();
 $('root').innerHTML=`<div class="wrap" style="margin-top:26px">
-<div class="card"><h2>${roleName(user.role)} - ${esc(user.name)}</h2>
-<p>📱 ${esc(user.phone)}</p>
+${systemOwnerHtml()}
+<div class="card"><h2>${roleName(user.role)} - ${esc(user.name)}</h2><p>📱 ${esc(user.phone)}</p>
 <div class="stats">
 <div class="stat">Order<b>${orders.length}</b></div>
 <div class="stat">${staff?'Mauzo Yote':'Matumizi Yangu'}<b>${fmt(orders.filter(o=>o.status!='IMEFUTWA').reduce((s,o)=>s+Number(o.total),0))}</b></div>
@@ -294,15 +298,24 @@ ${staff?`<div class="card"><h2>🛍️ Bidhaa - Ongeza / Badili Bei</h2>
 <button onclick="saveProduct()">💾 Hifadhi Bidhaa</button>
 <button class="ghost" onclick="clearProductForm()">Futa Form</button>
 <div id="productList"></div></div>`:''}
-${user.role=='OWNER'?`<div class="card"><h2>👥 Watumiaji na Wauzaji</h2>
-<input id="uName" placeholder="Jina la muuzaji">
+${isSystemOwner()?`<div class="card"><h2>👥 Watumiaji, Online na Block</h2>
+<p>🟢 Ameingia sasa &nbsp; ⚪ Hayupo online. Wewe tu unaona hii.</p>
+<input id="uName" placeholder="Jina la mtumiaji">
 <input id="uPhone" inputmode="tel" placeholder="Simu yake mfano 0712345678">
 <input id="uPassword" type="password" placeholder="Password yake, herufi 6 au zaidi">
-<select id="uRole"><option value="SELLER">🧑‍💼 Muuzaji</option><option value="OWNER">👑 Mmiliki</option><option value="CUSTOMER">🛒 Mteja</option></select>
+<select id="uRole"><option value="OWNER">👑 Mmiliki wa Duka</option><option value="SELLER">🧑‍💼 Muuzaji</option><option value="CUSTOMER">🛒 Mteja</option></select>
 <button onclick="addUser()">➕ Ongeza Mtumiaji</button>
-${users.map(u=>`<div class="item row"><span><b>${esc(u.name)}</b><br>${esc(u.phone)}</span>
+<button class="blue" onclick="openDashboard()">🔄 Refresh Online</button>
+${users.map(u=>`<div class="item row"><span>
+<b>${u.online?'🟢':'⚪'} ${esc(u.name)}</b><br>${esc(u.phone)}<br>
+<small>${u.online?'Ameingia sasa hivi':'Hayupo online'}
+${u.last_seen?' • Mwisho: '+esc(String(u.last_seen).replace('T',' ').slice(0,16)):''}</small>
+${u.is_blocked?'<br><b style="color:#dc2626">🚫 Ameblandiwa</b>':''}</span>
 <span style="text-align:right"><span class="badge">${roleName(u.role)}</span><br>
-<a href="#" onclick="delUser(${u.id});return false" style="color:#dc2626">Futa</a></span></div>`).join('')}
+${u.role=='SYSTEM_OWNER'?'':`
+<a href="#" onclick="toggleBlockUser(${u.id},${!u.is_blocked});return false" style="color:${u.is_blocked?'#16a34a':'#dc2626'};font-weight:900">${u.is_blocked?'✅ Mfungue':'🚫 Mblock'}</a><br>
+<a href="#" onclick="delUser(${u.id});return false" style="color:#dc2626">Futa</a>`}
+</span></div>`).join('')}
 </div>`:''}
 <div class="card"><h2>${staff?'📦 Order Zote':'📦 Order Zangu'}</h2>
 <input id="search" placeholder="🔍 Tafuta jina, simu au mahali" oninput="renderOrders()">
@@ -310,13 +323,12 @@ ${users.map(u=>`<div class="item row"><span><b>${esc(u.name)}</b><br>${esc(u.pho
 <option value="">Status zote</option><option>MPYA</option><option>IMELIPWA</option>
 <option>INASAFIRISHWA</option><option>IMEFIKA</option><option>IMEFUTWA</option></select>
 <div id="orders"></div>
-${user.role=='OWNER'?'<button class="red" onclick="clearOrders()">🗑 Futa Order Zote</button>':''}
+${isOwner()?'<button class="red" onclick="clearOrders()">🗑 Futa Order Zote</button>':''}
 </div></div>`;
 renderOrders();renderProductList()}
 async function changePassword(){
-let oldPassword=$('oldPassword').value,newPassword=$('newPassword').value;
-if(newPassword.length<6)return alert('Password mpya iwe herufi 6 au zaidi');
-let r=await api('/change-password','POST',{oldPassword,newPassword});
+if($('newPassword').value.length<6)return alert('Password mpya iwe herufi 6 au zaidi');
+let r=await api('/change-password','POST',{oldPassword:$('oldPassword').value,newPassword:$('newPassword').value});
 alert(r.error||r.message)}
 function renderProductList(){
 let el=$('productList');if(!el)return;
@@ -324,60 +336,49 @@ el.innerHTML=PRODUCTS.map(p=>`<div class="item row">
 <span><b>${esc(p.icon||'🛒')} ${esc(p.name)}</b><br>${esc(p.category)} • Ipo: ${p.stock}</span>
 <span style="text-align:right"><b>${fmt(p.price)}</b><br>
 <a href="#" onclick="editProduct(${p.id});return false">✏️ Badili</a>
-${user.role=='OWNER'?' • <a href="#" style="color:#dc2626" onclick="delProduct('+p.id+');return false">Futa</a>':''}
+${isOwner()?' • <a href="#" style="color:#dc2626" onclick="delProduct('+p.id+');return false">Futa</a>':''}
 </span></div>`).join('')||'Hakuna bidhaa.'}
 function previewProductImage(input){
 let file=input.files[0];if(!file)return;
 let reader=new FileReader();
-reader.onload=e=>{
-let img=new Image();
-img.onload=()=>{
-let canvas=document.createElement('canvas');
+reader.onload=e=>{let img=new Image();
+img.onload=()=>{let canvas=document.createElement('canvas');
 let scale=Math.min(1,800/img.width);
 canvas.width=img.width*scale;canvas.height=img.height*scale;
 canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
 productImageData=canvas.toDataURL('image/jpeg',0.75);
-let preview=$('pImagePreview');
-preview.src=productImageData;preview.style.display='block';
-};
-img.src=e.target.result;
-};
+let preview=$('pImagePreview');preview.src=productImageData;preview.style.display='block'};
+img.src=e.target.result};
 reader.readAsDataURL(file)}
 function editProduct(id){let p=PRODUCTS.find(x=>x.id==id);if(!p)return;
 editingProductId=id;
 $('pName').value=p.name;$('pCategory').value=p.category;$('pPrice').value=p.price;
-$('pOldPrice').value=p.old_price||'';$('pStock').value=p.stock;
-$('pIcon').value=p.icon||'';
+$('pOldPrice').value=p.old_price||'';$('pStock').value=p.stock;$('pIcon').value=p.icon||'';
 productImageData=p.image||'';
 if(productImageData){let preview=$('pImagePreview');preview.src=productImageData;preview.style.display='block'}
 $('pDescription').value=p.description||'';
 window.scrollTo(0,0);alert('Badili bei au taarifa, kisha bonyeza Hifadhi Bidhaa')}
 function clearProductForm(){editingProductId=null;
-['pName','pCategory','pPrice','pOldPrice','pStock','pIcon','pDescription']
-.forEach(id=>{if($(id))$(id).value=''});
+['pName','pCategory','pPrice','pOldPrice','pStock','pIcon','pDescription'].forEach(id=>{if($(id))$(id).value=''});
 productImageData='';
 if($('pImagePreview'))$('pImagePreview').style.display='none';
 if($('pImageFile'))$('pImageFile').value=''}
 async function saveProduct(){
 let body={name:$('pName').value.trim(),category:$('pCategory').value.trim()||'Bidhaa',
-price:+$('pPrice').value||0,oldPrice:+$('pOldPrice').value||0,
-stock:+$('pStock').value||0,icon:$('pIcon').value.trim()||'🛒',
-image:productImageData,description:$('pDescription').value.trim()};
+price:+$('pPrice').value||0,oldPrice:+$('pOldPrice').value||0,stock:+$('pStock').value||0,
+icon:$('pIcon').value.trim()||'🛒',image:productImageData,description:$('pDescription').value.trim()};
 if(body.name.length<2)return alert('Weka jina la bidhaa');
 if(body.price<=0)return alert('Bei si sahihi');
 if(body.stock<0)return alert('Stock si sahihi');
-let r=editingProductId?await api('/products/'+editingProductId,'PUT',body)
-:await api('/products','POST',body);
+let r=editingProductId?await api('/products/'+editingProductId,'PUT',body):await api('/products','POST',body);
 if(r.error)return alert(r.error);
 alert(r.message);clearProductForm();await loadProducts();renderProductList()}
 async function delProduct(id){if(!confirm('Futa bidhaa hii?'))return;
 let r=await api('/products/'+id,'DELETE');
 if(r.error)return alert(r.error);await loadProducts();renderProductList()}
 function renderOrders(){
-let staff=user.role=='OWNER'||user.role=='SELLER';
-let q=($('search').value||'').toLowerCase(),st=$('filterStatus').value;
-let a=orders.filter(o=>(!st||o.status==st)&&
-(!q||String(o.name+' '+o.phone+' '+o.address).toLowerCase().includes(q)));
+let staff=isStaff(),q=($('search').value||'').toLowerCase(),st=$('filterStatus').value;
+let a=orders.filter(o=>(!st||o.status==st)&&(!q||String(o.name+' '+o.phone+' '+o.address).toLowerCase().includes(q)));
 $('orders').innerHTML=a.length?a.map(o=>`
 <div class="item"><span class="badge">Order #${o.id}</span>
 <span class="badge">${esc(String(o.created_at).replace('T',' ').slice(0,16))}</span>
@@ -387,10 +388,9 @@ ${o.note?'<br>📝 '+esc(o.note):''}<br>${esc(o.items).replace(/\n/g,'<br>')}
 <br><b>Jumla: ${fmt(o.total)}</b>
 ${o.payment_screenshot?'<br><b>📸 Screenshot ya malipo:</b><br><img src="'+o.payment_screenshot+'" style="width:100%;border-radius:14px;margin-top:6px">':'<br><span class="badge">Hakuna screenshot</span>'}
 ${staff?`<select onchange="setStatus(${o.id},this.value)">
-${['MPYA','IMELIPWA','INASAFIRISHWA','IMEFIKA','IMEFUTWA'].map(s=>
-`<option ${s==(o.status||'MPYA')?'selected':''}>${s}</option>`).join('')}</select>
+${['MPYA','IMELIPWA','INASAFIRISHWA','IMEFIKA','IMEFUTWA'].map(s=>`<option ${s==(o.status||'MPYA')?'selected':''}>${s}</option>`).join('')}</select>
 <a class="waLink" href="https://wa.me/255${esc(String(o.phone).replace(/\D/g,'').replace(/^0/,''))}" target="_blank">Mtumie WhatsApp</a>`:''}
-${user.role=='OWNER'?`<button class="red" onclick="delOrder(${o.id})">🗑 Futa Order Hii</button>`:''}
+${isOwner()?`<button class="red" onclick="delOrder(${o.id})">🗑 Futa Order Hii</button>`:''}
 </div>`).join(''):'Hakuna order.'}
 async function addUser(){
 let name=$('uName').value.trim(),phone=$('uPhone').value.trim(),password=$('uPassword').value;
@@ -398,6 +398,10 @@ if(name.length<3)return alert('Weka jina kamili');
 if(!validPhone(phone))return alert('Namba ya simu si sahihi');
 if(password.length<6)return alert('Password iwe herufi 6 au zaidi');
 let r=await api('/users','POST',{name,phone,password,role:$('uRole').value});
+if(r.error)return alert(r.error);alert(r.message);openDashboard()}
+async function toggleBlockUser(id,blocked){
+if(!confirm(blocked?'Unamblock mtu huyu? Atatolewa mara moja na hataweza kuingia tena.':'Unamfungua mtu huyu?'))return;
+let r=await api('/users/'+id+'/block','PUT',{blocked});
 if(r.error)return alert(r.error);alert(r.message);openDashboard()}
 async function delUser(id){if(!confirm('Futa mtumiaji huyu?'))return;
 let r=await api('/users/'+id,'DELETE');if(r.error)return alert(r.error);openDashboard()}
@@ -467,11 +471,9 @@ let text='🛒 *ORDER MPYA #'+r.orderId+' - ZANFIELD MARKET*\n\n'+r.items+
 '\n\n✅ Nimelipa M-Pesa '+PAY+', screenshot nimeipakia kwenye mfumo na naituma hapa.';
 if(screenshotFile&&navigator.canShare&&navigator.canShare({files:[screenshotFile]})){
 try{await navigator.share({files:[screenshotFile],title:'Order ZANFIELD MARKET',text})}
-catch(e){window.open('https://wa.me/'+WA+'?text='+encodeURIComponent(text),'_blank')}
-}else{
-window.open('https://wa.me/'+WA+'?text='+encodeURIComponent(text),'_blank');
-alert('Screenshot imehifadhiwa kwenye mfumo. WhatsApp ikifunguka, ambatisha screenshot hiyo pia.');
-}
+catch(e){window.open('https://wa.me/'+WA+'?text='+encodeURIComponent(text),'_blank')}}
+else{window.open('https://wa.me/'+WA+'?text='+encodeURIComponent(text),'_blank');
+alert('Screenshot imehifadhiwa kwenye mfumo. WhatsApp ikifunguka, ambatisha screenshot hiyo pia.')}
 screenshotData='';screenshotFile=null;clearCart();await loadProducts()}
 let idleTimer=null;
 function resetIdleTimer(){
@@ -479,29 +481,27 @@ clearTimeout(idleTimer);
 if(!user)return;
 idleTimer=setTimeout(async()=>{
 alert('Umetolewa kwenye mfumo kwa sababu hukufanya chochote kwa dakika 1. Ingia tena.');
-await logout();
-},60000);
-}
+await logout()},60000)}
 ['click','touchstart','keydown','mousemove','scroll'].forEach(e=>
 document.addEventListener(e,resetIdleTimer,{passive:true}));
-resetIdleTimer();
-render();loadProducts();
+setInterval(async()=>{
+if(!user)return;
+let r=await api('/heartbeat','POST',{});
+if(r.error){alert(r.error);await logout()}
+},30000);
+(async()=>{await checkSystemStatus();resetIdleTimer();render();loadProducts()})();
 if('serviceWorker' in navigator){
-window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js'));
-}
+window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js'))}
 let installPrompt=null;
 let installBtn=document.createElement('button');
 installBtn.innerText='📲 Install ZANFIELD MARKET kwenye Simu';
 installBtn.style.cssText='position:fixed;bottom:100px;left:50%;transform:translateX(-50%);width:88%;max-width:420px;z-index:99;background:linear-gradient(135deg,#f59e0b,#f97316);box-shadow:0 12px 30px #f59e0b66;display:none';
 document.body.appendChild(installBtn);
 window.addEventListener('beforeinstallprompt',e=>{
-e.preventDefault();installPrompt=e;installBtn.style.display='block';
-});
+e.preventDefault();installPrompt=e;installBtn.style.display='block'});
 installBtn.onclick=async()=>{
 if(!installPrompt)return;
-installPrompt.prompt();
-await installPrompt.userChoice;
-installPrompt=null;installBtn.style.display='none';
-};
+installPrompt.prompt();await installPrompt.userChoice;
+installPrompt=null;installBtn.style.display='none'};
 window.addEventListener('appinstalled',()=>{installBtn.style.display='none'});
 </script></body></html>
