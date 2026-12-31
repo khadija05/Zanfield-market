@@ -193,7 +193,7 @@ Jina: ZANFIELD MARKET<br>Kiasi: <span id="payTotal">Tsh 0</span></div>
 <details><summary>🛒 Ninaorder vipi?</summary>
 <p>Chagua bidhaa, bonyeza <b>Weka Kikapu</b>, jaza jina, simu na mahali, lipa M-Pesa, pakia screenshot, kisha tuma order.</p></details>
 <details><summary>🔐 Taarifa zangu ni salama?</summary>
-<p>Ndiyo. Ukiingia, unaona order na report zako tu. Mteja mwingine haoni taarifa zako.</p></details>
+<p>Ndiyo. Ukiingia, unaona order na report zako tu. Mteja mwingine haoni taarifa zako. Ukikaa dakika 1 bila kufanya chochote, mfumo unakutoa wenyewe.</p></details>
 </div>
 </div>
 <div class="footer"><b>ZANFIELD <span>MARKET</span></b><br>Mbuzi, mayai, maziwa, kuku na kuchi.<br>📞 0712 085 115<br>© ZANFIELD MARKET</div>`;
@@ -227,9 +227,11 @@ let r=await api(authMode=='login'?'/login':'/register','POST',body);
 busy=false;
 if(r.error)return alert(r.error);
 user=r;localStorage.setItem('zanfieldUser',JSON.stringify(user));
+resetIdleTimer();
 alert('Karibu '+user.name+' - '+roleName(user.role));
 openDashboard()}
 async function logout(){
+clearTimeout(idleTimer);
 await api('/logout','POST',{});
 user=null;orders=[];users=[];report=null;
 localStorage.removeItem('zanfieldUser');view='shop';render()}
@@ -471,6 +473,18 @@ window.open('https://wa.me/'+WA+'?text='+encodeURIComponent(text),'_blank');
 alert('Screenshot imehifadhiwa kwenye mfumo. WhatsApp ikifunguka, ambatisha screenshot hiyo pia.');
 }
 screenshotData='';screenshotFile=null;clearCart();await loadProducts()}
+let idleTimer=null;
+function resetIdleTimer(){
+clearTimeout(idleTimer);
+if(!user)return;
+idleTimer=setTimeout(async()=>{
+alert('Umetolewa kwenye mfumo kwa sababu hukufanya chochote kwa dakika 1. Ingia tena.');
+await logout();
+},60000);
+}
+['click','touchstart','keydown','mousemove','scroll'].forEach(e=>
+document.addEventListener(e,resetIdleTimer,{passive:true}));
+resetIdleTimer();
 render();loadProducts();
 if('serviceWorker' in navigator){
 window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js'));
