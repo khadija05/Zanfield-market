@@ -1,15 +1,16 @@
 package com.zanfield;
 
+import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import jakarta.annotation.PostConstruct;
-import jakarta.servlet.http.HttpServletRequest;
-import java.time.LocalDateTime;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.sql.Date;
 import java.util.*;
-import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/zanfield")
@@ -17,423 +18,375 @@ import java.util.regex.Pattern;
 public class ZanfieldController {
 
     private final JdbcTemplate jdbc;
-    private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
-    private static final Pattern PHONE = Pattern.compile("^(0[67]\\d{8}|255[67]\\d{8})$");
-    private static final Pattern SCREENSHOT =
-            Pattern.compile("^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\\s]+$");
+    @Value("${SYSTEM_OWNER_PHONE:}") private String systemOwnerPhone;
+    @Value("${SYSTEM_OWNER_PASSWORD:}") private String systemOwnerPassword;
+    @Value("${SYSTEM_OWNER_NAME:Mmiliki wa Mfumo}") private String systemOwnerName;
 
-    public ZanfieldController(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+    public ZanfieldController(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     @PostConstruct
-    public void createTables() {
-        jdbc.execute("CREATE TABLE IF NOT EXISTS zanfield_users (" +
-                "id BIGSERIAL PRIMARY KEY, name VARCHAR(200) NOT NULL," +
-                "phone VARCHAR(30) UNIQUE NOT NULL, password VARCHAR(200) NOT NULL," +
-                "role VARCHAR(20) NOT NULL DEFAULT 'CUSTOMER'," +
-                "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS zanfield_sessions (" +
-                "token VARCHAR(100) PRIMARY KEY, user_id BIGINT NOT NULL," +
-                "expires_at TIMESTAMP NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS zanfield_login_attempts (" +
-                "phone VARCHAR(30) PRIMARY KEY, attempts INT DEFAULT 0," +
-                "locked_until TIMESTAMP)");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS zanfield_orders (" +
-                "id BIGSERIAL PRIMARY KEY, user_id BIGINT," +
-                "name VARCHAR(200) NOT NULL, phone VARCHAR(30) NOT NULL," +
-                "address VARCHAR(500) NOT NULL, note VARCHAR(1000)," +
-                "items TEXT NOT NULL, total BIGINT NOT NULL," +
-                "status VARCHAR(30) DEFAULT 'MPYA', payment_screenshot TEXT," +
-                "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
-        jdbc.execute("ALTER TABLE zanfield_orders ADD COLUMN IF NOT EXISTS user_id BIGINT");
-        jdbc.execute("ALTER TABLE zanfield_orders ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'MPYA'");
-        jdbc.execute("ALTER TABLE zanfield_orders ADD COLUMN IF NOT EXISTS payment_screenshot TEXT");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS zanfield_products (" +
-                "id BIGSERIAL PRIMARY KEY, name VARCHAR(200) NOT NULL," +
-                "category VARCHAR(100) NOT NULL DEFAULT 'Bidhaa'," +
-                "price BIGINT NOT NULL, old_price BIGINT DEFAULT 0," +
-                "stock INT DEFAULT 100, icon VARCHAR(20) DEFAULT '🛒'," +
-                "image TEXT, description TEXT, active BOOLEAN DEFAULT TRUE," +
-                "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+    public void init() {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, name TEXT NOT NULL, phone TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'CUSTOMER', is_blocked BOOLEAN NOT NULL DEFAULT FALSE, last_seen TIMESTAMP, created_at TIMESTAMP DEFAULT NOW())");
+        jdbc.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT FALSE");
+        jdbc.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen TIMESTAMP");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TIMESTAMP DEFAULT NOW())");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS products (id SERIAL PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL, price NUMERIC NOT NULL, old_price NUMERIC DEFAULT 0, stock INT NOT NULL DEFAULT 0, icon TEXT DEFAULT '🛒', image TEXT DEFAULT '', description TEXT DEFAULT '')");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS orders (id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id), name TEXT NOT NULL, phone TEXT NOT NULL, address TEXT NOT NULL, note TEXT DEFAULT '', items TEXT NOT NULL, total NUMERIC NOT NULL, status TEXT NOT NULL DEFAULT 'MPYA', payment_screenshot TEXT DEFAULT '', created_at TIMESTAMP DEFAULT NOW())");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS system_settings (id INT PRIMARY KEY, locked BOOLEAN NOT NULL DEFAULT FALSE, lock_message TEXT, payment_due DATE)");
+        jdbc.update("INSERT INTO system_settings (id, locked, lock_message) VALUES (1, FALSE, ?) ON CONFLICT (id) DO NOTHING",
+            "Mfumo umefungwa kwa muda. Tafadhali lipa ada ya mfumo ili uendelee kutumia.");
 
-        Integer ownerCount = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM zanfield_users WHERE phone = '0712085115'", Integer.class);
-        if (ownerCount == null || ownerCount == 0) {
-            jdbc.update("INSERT INTO zanfield_users(name, phone, password, role) VALUES (?,?,?,?)",
-                    "Mmiliki ZANFIELD", "0712085115", encoder.encode("1234"), "OWNER");
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM products", Integer.class);
+        if (count == null || count == 0) {
+            seed("Mbuzi","Mbuzi",180000,200000,20,"🐐","https://images.unsplash.com/photo-1524024973431-2ad916746881?w=800","Mbuzi mwenye afya nzuri");
+            seed("Mayai Trei 1","Mayai",12000,15000,50,"🥚","https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=800","Mayai fresh trei moja");
+            seed("Maziwa Lita 1","Maziwa",2500,3000,100,"🥛","https://images.unsplash.com/photo-1550583724-b2692b85b150?w=800","Maziwa fresh lita moja");
+            seed("Kuku","Kuku",25000,30000,30,"🐔","https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=800","Kuku wa kienyeji");
+            seed("Kuchi","Kuchi",45000,50000,15,"🦃","https://images.unsplash.com/photo-1569127959161-2b1297b2d9a6?w=800","Kuchi mkubwa");
         }
-
-        Integer productCount = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM zanfield_products", Integer.class);
-        if (productCount != null && productCount == 0) {
-            Object[][] seed = {
-                {"Mbuzi 140,000 - 160,000", "Mbuzi", 140000, "🐐", "https://images.unsplash.com/photo-1524024973431-2ad916746881?w=900"},
-                {"Mbuzi 170,000 - 200,000", "Mbuzi", 170000, "🐐", "https://images.unsplash.com/photo-1524024973431-2ad916746881?w=900"},
-                {"Mbuzi 210,000 - 250,000", "Mbuzi", 210000, "🐐", "https://images.unsplash.com/photo-1524024973431-2ad916746881?w=900"},
-                {"Mbuzi 260,000 - 300,000", "Mbuzi", 260000, "🐐", "https://images.unsplash.com/photo-1524024973431-2ad916746881?w=900"},
-                {"Mayai", "Mayai", 15000, "🥚", "https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=900"},
-                {"Maziwa lita 1.5", "Maziwa", 4000, "🥛", "https://images.unsplash.com/photo-1550583724-b2692b85b150?w=900"},
-                {"Maziwa lita 5", "Maziwa", 13000, "🥛", "https://images.unsplash.com/photo-1550583724-b2692b85b150?w=900"},
-                {"Kuku 15,000", "Kuku", 15000, "🐔", "https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=900"},
-                {"Kuku 20,000", "Kuku", 20000, "🐔", "https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=900"},
-                {"Kuku 25,000", "Kuku", 25000, "🐔", "https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=900"},
-                {"Kuku 30,000", "Kuku", 30000, "🐔", "https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=900"},
-                {"Kuchi 50,000", "Kuchi", 50000, "🦃", "https://images.unsplash.com/photo-1569127959161-2b1297b2d9a6?w=900"},
-                {"Kuchi 80,000", "Kuchi", 80000, "🦃", "https://images.unsplash.com/photo-1569127959161-2b1297b2d9a6?w=900"},
-                {"Kuchi 100,000", "Kuchi", 100000, "🦃", "https://images.unsplash.com/photo-1569127959161-2b1297b2d9a6?w=900"}
-            };
-            for (Object[] p : seed) {
-                jdbc.update("INSERT INTO zanfield_products(name, category, price, icon, image) VALUES (?,?,?,?,?)",
-                        p[0], p[1], p[2], p[3], p[4]);
+        if (!systemOwnerPhone.isBlank() && !systemOwnerPassword.isBlank()) {
+            String phone = normalizePhone(systemOwnerPhone);
+            if (jdbc.queryForList("SELECT id FROM users WHERE phone=?", phone).isEmpty()) {
+                jdbc.update("INSERT INTO users (name, phone, password_hash, role) VALUES (?,?,?,'SYSTEM_OWNER')",
+                    systemOwnerName, phone, hashPassword(systemOwnerPassword));
+            } else {
+                jdbc.update("UPDATE users SET role='SYSTEM_OWNER', is_blocked=FALSE WHERE phone=?", phone);
             }
         }
     }
 
-    private String cleanPhone(String phone) {
-        if (phone == null) return "";
-        String p = phone.replaceAll("[\\s\\-()]", "").replace("+", "");
-        if (p.startsWith("255")) p = "0" + p.substring(3);
+    private void seed(String n,String c,long p,long o,int s,String i,String img,String d){
+        jdbc.update("INSERT INTO products (name,category,price,old_price,stock,icon,image,description) VALUES (?,?,?,?,?,?,?,?)",n,c,p,o,s,i,img,d);
+    }
+    private Map<String,Object> error(String m){ return Map.of("error",m); }
+    private String str(Map<String,Object> b,String k){ Object v=b==null?null:b.get(k); return v==null?"":v.toString().trim(); }
+    private long num(Map<String,Object> b,String k){
+        try{ Object v=b==null?null:b.get(k); return v==null?0:(long)Double.parseDouble(v.toString()); }
+        catch(Exception e){ return 0; }
+    }
+    private String normalizePhone(String phone){
+        String p=phone==null?"":phone.replaceAll("[\\s-]","");
+        if(p.startsWith("+255")) p="0"+p.substring(4);
+        else if(p.startsWith("255")) p="0"+p.substring(3);
         return p;
     }
-
-    private boolean validPhone(String phone) {
-        return PHONE.matcher(cleanPhone(phone)).matches();
+    private boolean validPhone(String p){ return normalizePhone(p).matches("0[67]\\d{8}"); }
+    private String hashPassword(String password){
+        byte[] salt=new byte[16]; new SecureRandom().nextBytes(salt);
+        String s=HexFormat.of().formatHex(salt); return s+":"+sha256(s+password);
+    }
+    private boolean checkPassword(String password,String stored){
+        if(stored==null||!stored.contains(":")) return false;
+        String[] p=stored.split(":",2); return sha256(p[0]+password).equals(p[1]);
+    }
+    private String sha256(String text){
+        try{ return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))); }
+        catch(Exception e){ throw new RuntimeException(e); }
+    }
+    private Map<String,Object> requireUser(String auth){
+        if(auth==null||!auth.startsWith("Bearer ")) return null;
+        var rows=jdbc.queryForList("SELECT u.id,u.name,u.phone,u.role,u.is_blocked FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?",auth.substring(7).trim());
+        if(rows.isEmpty()) return null;
+        var user=rows.get(0);
+        if(Boolean.TRUE.equals(user.get("is_blocked"))){
+            jdbc.update("DELETE FROM sessions WHERE user_id=?",user.get("id")); return null;
+        }
+        jdbc.update("UPDATE users SET last_seen=NOW() WHERE id=? AND (last_seen IS NULL OR last_seen < NOW() - INTERVAL '20 seconds')",user.get("id"));
+        return user;
+    }
+    private boolean isSystemOwner(Map<String,Object> u){ return u!=null&&"SYSTEM_OWNER".equals(u.get("role")); }
+    private boolean isStaff(Map<String,Object> u){ return u!=null&&List.of("OWNER","SELLER","SYSTEM_OWNER").contains(u.get("role")); }
+    private boolean isOwner(Map<String,Object> u){ return u!=null&&List.of("OWNER","SYSTEM_OWNER").contains(u.get("role")); }
+    private boolean systemLocked(){
+        Boolean l=jdbc.queryForObject("SELECT locked FROM system_settings WHERE id=1",Boolean.class);
+        return Boolean.TRUE.equals(l);
+    }
+    private boolean blockedByLock(Map<String,Object> u){ return systemLocked()&&!isSystemOwner(u); }
+    private Map<String,Object> loginResponse(Map<String,Object> user){
+        String token=UUID.randomUUID().toString()+UUID.randomUUID();
+        jdbc.update("INSERT INTO sessions (token,user_id) VALUES (?,?)",token,user.get("id"));
+        jdbc.update("UPDATE users SET last_seen=NOW() WHERE id=?",user.get("id"));
+        Map<String,Object> out=new HashMap<>();
+        out.put("id",user.get("id")); out.put("name",user.get("name"));
+        out.put("phone",user.get("phone")); out.put("role",user.get("role")); out.put("token",token);
+        return out;
     }
 
-    private String cleanText(Object value, int max) {
-        String s = String.valueOf(value == null ? "" : value).trim()
-                .replaceAll("[<>]", "");
-        return s.length() > max ? s.substring(0, max) : s;
+    @GetMapping("/system-status")
+    public Map<String,Object> systemStatus(){
+        var row=jdbc.queryForMap("SELECT locked,lock_message,payment_due FROM system_settings WHERE id=1");
+        Map<String,Object> out=new HashMap<>();
+        out.put("locked",row.get("locked"));
+        out.put("message",row.get("lock_message")==null?"":row.get("lock_message"));
+        out.put("paymentDue",row.get("payment_due")==null?"":row.get("payment_due").toString());
+        return out;
     }
 
-    private long toLong(Object value) {
-        try { return Long.parseLong(String.valueOf(value)); }
-        catch (Exception e) { return 0; }
-    }
-
-    private int toInt(Object value) {
-        try { return Integer.parseInt(String.valueOf(value)); }
-        catch (Exception e) { return 0; }
-    }
-
-    private Map<String, Object> currentUser(HttpServletRequest request) {
-        String auth = request.getHeader("Authorization");
-        if (auth == null || !auth.startsWith("Bearer ")) return null;
-        String token = auth.substring(7).trim();
-        List<Map<String, Object>> list = jdbc.queryForList(
-                "SELECT u.id, u.name, u.phone, u.role FROM zanfield_sessions s " +
-                "JOIN zanfield_users u ON u.id = s.user_id " +
-                "WHERE s.token = ? AND s.expires_at > CURRENT_TIMESTAMP", token);
-        return list.isEmpty() ? null : list.get(0);
-    }
-
-    private boolean isStaff(Map<String, Object> user) {
-        return user != null && ("OWNER".equals(user.get("role")) || "SELLER".equals(user.get("role")));
-    }
-
-    private boolean isOwner(Map<String, Object> user) {
-        return user != null && "OWNER".equals(user.get("role"));
-    }
-
-    private Map<String, Object> makeSession(Map<String, Object> user) {
-        String token = UUID.randomUUID().toString().replace("-", "")
-                + UUID.randomUUID().toString().replace("-", "");
-        jdbc.update("INSERT INTO zanfield_sessions(token, user_id, expires_at) VALUES (?,?,?)",
-                token, user.get("id"), LocalDateTime.now().plusDays(7));
-        Map<String, Object> result = new HashMap<>();
-        result.put("id", user.get("id"));
-        result.put("name", user.get("name"));
-        result.put("phone", user.get("phone"));
-        result.put("role", user.get("role"));
-        result.put("token", token);
-        return result;
+    @PutMapping("/system-lock")
+    public Map<String,Object> systemLock(@RequestHeader(value="Authorization",required=false) String auth,
+                                         @RequestBody Map<String,Object> body){
+        var user=requireUser(auth);
+        if(!isSystemOwner(user)) return error("Huna ruhusa, hii ni ya mmiliki wa mfumo tu");
+        boolean locked=Boolean.TRUE.equals(body.get("locked"));
+        String message=str(body,"message");
+        if(message.isBlank()) message="Mfumo umefungwa kwa muda. Tafadhali lipa ada ya mfumo ili uendelee kutumia.";
+        String due=str(body,"paymentDue");
+        jdbc.update("UPDATE system_settings SET locked=?,lock_message=?,payment_due=? WHERE id=1",
+            locked,message,due.isBlank()?null:Date.valueOf(due));
+        if(locked) jdbc.update("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role<>'SYSTEM_OWNER')");
+        return Map.of("message",locked?"Mfumo umefungwa 🔒":"Mfumo umefunguliwa 🔓");
     }
 
     @PostMapping("/register")
-    public Map<String, Object> register(@RequestBody Map<String, Object> body) {
-        String name = cleanText(body.get("name"), 100);
-        String phone = cleanPhone(String.valueOf(body.getOrDefault("phone", "")));
-        String password = String.valueOf(body.getOrDefault("password", ""));
-        if (name.length() < 3) return Map.of("error", "Weka jina kamili, herufi 3 au zaidi");
-        if (!validPhone(phone)) return Map.of("error", "Namba ya simu si sahihi, mfano 0712345678");
-        if (password.length() < 6) return Map.of("error", "Password iwe herufi 6 au zaidi");
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM zanfield_users WHERE phone = ?", Integer.class, phone);
-        if (count != null && count > 0) return Map.of("error", "Namba hii tayari imesajiliwa, ingia");
-        List<Map<String, Object>> inserted = jdbc.queryForList(
-                "INSERT INTO zanfield_users(name, phone, password, role) VALUES (?,?,?,'CUSTOMER') " +
-                "RETURNING id, name, phone, role",
-                name, phone, encoder.encode(password));
-        return makeSession(inserted.get(0));
+    public Map<String,Object> register(@RequestBody Map<String,Object> body){
+        if(systemLocked()) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
+        String name=str(body,"name"), phone=normalizePhone(str(body,"phone")), password=str(body,"password");
+        if(name.length()<3) return error("Weka jina kamili");
+        if(!validPhone(phone)) return error("Namba ya simu si sahihi");
+        if(password.length()<6) return error("Password iwe herufi 6 au zaidi");
+        if(!jdbc.queryForList("SELECT id FROM users WHERE phone=?",phone).isEmpty())
+            return error("Namba hii tayari imesajiliwa, ingia tu");
+        jdbc.update("INSERT INTO users (name,phone,password_hash,role) VALUES (?,?,?,'CUSTOMER')",name,phone,hashPassword(password));
+        return loginResponse(jdbc.queryForMap("SELECT id,name,phone,role FROM users WHERE phone=?",phone));
     }
 
     @PostMapping("/login")
-    public Map<String, Object> login(@RequestBody Map<String, Object> body) {
-        String phone = cleanPhone(String.valueOf(body.getOrDefault("phone", "")));
-        String password = String.valueOf(body.getOrDefault("password", ""));
-        if (!validPhone(phone) || password.isEmpty()) {
-            return Map.of("error", "Weka namba sahihi na password");
-        }
-        List<Map<String, Object>> attempts = jdbc.queryForList(
-                "SELECT attempts, locked_until FROM zanfield_login_attempts WHERE phone = ?", phone);
-        if (!attempts.isEmpty() && attempts.get(0).get("locked_until") != null) {
-            LocalDateTime lockedUntil = ((java.sql.Timestamp) attempts.get(0).get("locked_until")).toLocalDateTime();
-            if (lockedUntil.isAfter(LocalDateTime.now())) {
-                return Map.of("error", "Akaunti imefungwa kwa muda, jaribu tena baada ya dakika 15");
-            }
-        }
-        List<Map<String, Object>> list = jdbc.queryForList(
-                "SELECT id, name, phone, role, password FROM zanfield_users WHERE phone = ?", phone);
-        boolean ok = !list.isEmpty() && encoder.matches(password, String.valueOf(list.get(0).get("password")));
-        if (!ok) {
-            jdbc.update("INSERT INTO zanfield_login_attempts(phone, attempts) VALUES (?,1) " +
-                    "ON CONFLICT (phone) DO UPDATE SET attempts = zanfield_login_attempts.attempts + 1", phone);
-            Integer count = jdbc.queryForObject(
-                    "SELECT attempts FROM zanfield_login_attempts WHERE phone = ?", Integer.class, phone);
-            if (count != null && count >= 5) {
-                jdbc.update("UPDATE zanfield_login_attempts SET locked_until = ?, attempts = 0 WHERE phone = ?",
-                        LocalDateTime.now().plusMinutes(15), phone);
-                return Map.of("error", "Umekosea mara 5, akaunti imefungwa dakika 15");
-            }
-            return Map.of("error", "Namba au password si sahihi");
-        }
-        jdbc.update("DELETE FROM zanfield_login_attempts WHERE phone = ?", phone);
-        return makeSession(list.get(0));
+    public Map<String,Object> login(@RequestBody Map<String,Object> body){
+        String phone=normalizePhone(str(body,"phone")), password=str(body,"password");
+        var rows=jdbc.queryForList("SELECT id,name,phone,role,password_hash,is_blocked FROM users WHERE phone=?",phone);
+        if(rows.isEmpty()||!checkPassword(password,String.valueOf(rows.get(0).get("password_hash"))))
+            return error("Namba ya simu au password si sahihi");
+        var user=rows.get(0);
+        if(Boolean.TRUE.equals(user.get("is_blocked")))
+            return error("Akaunti yako imezuiwa. Wasiliana na mmiliki wa mfumo 0712 085 115");
+        if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
+        return loginResponse(user);
     }
 
     @PostMapping("/logout")
-    public Map<String, Object> logout(HttpServletRequest request) {
-        String auth = request.getHeader("Authorization");
-        if (auth != null && auth.startsWith("Bearer ")) {
-            jdbc.update("DELETE FROM zanfield_sessions WHERE token = ?", auth.substring(7).trim());
-        }
-        return Map.of("message", "Umetoka");
+    public Map<String,Object> logout(@RequestHeader(value="Authorization",required=false) String auth){
+        var user=requireUser(auth);
+        if(user!=null) jdbc.update("UPDATE users SET last_seen=NOW() - INTERVAL '5 minutes' WHERE id=?",user.get("id"));
+        if(auth!=null&&auth.startsWith("Bearer ")) jdbc.update("DELETE FROM sessions WHERE token=?",auth.substring(7).trim());
+        return Map.of("message","Umetoka");
+    }
+
+    @PostMapping("/heartbeat")
+    public Map<String,Object> heartbeat(@RequestHeader(value="Authorization",required=false) String auth){
+        var user=requireUser(auth);
+        if(user==null) return error("Umetolewa au umezuiwa, ingia tena");
+        jdbc.update("UPDATE users SET last_seen=NOW() WHERE id=?",user.get("id"));
+        return Map.of("message","online");
     }
 
     @PostMapping("/change-password")
-    public Map<String, Object> changePassword(@RequestBody Map<String, Object> body,
-            HttpServletRequest request) {
-        Map<String, Object> user = currentUser(request);
-        if (user == null) return Map.of("error", "Ingia kwanza");
-        String oldPassword = String.valueOf(body.getOrDefault("oldPassword", ""));
-        String newPassword = String.valueOf(body.getOrDefault("newPassword", ""));
-        if (newPassword.length() < 6) return Map.of("error", "Password mpya iwe herufi 6 au zaidi");
-        String stored = jdbc.queryForObject(
-                "SELECT password FROM zanfield_users WHERE id = ?", String.class, user.get("id"));
-        if (!encoder.matches(oldPassword, stored)) return Map.of("error", "Password ya zamani si sahihi");
-        jdbc.update("UPDATE zanfield_users SET password = ? WHERE id = ?",
-                encoder.encode(newPassword), user.get("id"));
-        return Map.of("message", "Password imebadilishwa");
-    }
-
-    @PostMapping("/users")
-    public Map<String, Object> createUser(@RequestBody Map<String, Object> body,
-            HttpServletRequest request) {
-        if (!isOwner(currentUser(request))) return Map.of("error", "Mmiliki tu anaweza kuongeza mtumiaji");
-        String name = cleanText(body.get("name"), 100);
-        String phone = cleanPhone(String.valueOf(body.getOrDefault("phone", "")));
-        String password = String.valueOf(body.getOrDefault("password", ""));
-        String role = String.valueOf(body.getOrDefault("role", "SELLER")).trim();
-        if (!List.of("SELLER", "OWNER", "CUSTOMER").contains(role)) role = "SELLER";
-        if (name.length() < 3) return Map.of("error", "Weka jina kamili");
-        if (!validPhone(phone)) return Map.of("error", "Namba ya simu si sahihi");
-        if (password.length() < 6) return Map.of("error", "Password iwe herufi 6 au zaidi");
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM zanfield_users WHERE phone = ?", Integer.class, phone);
-        if (count != null && count > 0) return Map.of("error", "Namba hii tayari ipo");
-        jdbc.update("INSERT INTO zanfield_users(name, phone, password, role) VALUES (?,?,?,?)",
-                name, phone, encoder.encode(password), role);
-        return Map.of("message", "Ameongezwa vizuri");
-    }
-
-    @GetMapping("/users")
-    public Object getUsers(HttpServletRequest request) {
-        if (!isOwner(currentUser(request))) return Map.of("error", "Mmiliki tu anaweza kuona watumiaji");
-        return jdbc.queryForList("SELECT id, name, phone, role, created_at FROM zanfield_users ORDER BY id DESC");
-    }
-
-    @DeleteMapping("/users/{id}")
-    public Map<String, Object> deleteUser(@PathVariable long id, HttpServletRequest request) {
-        if (!isOwner(currentUser(request))) return Map.of("error", "Mmiliki tu anaweza kufuta mtumiaji");
-        jdbc.update("DELETE FROM zanfield_sessions WHERE user_id = ?", id);
-        jdbc.update("DELETE FROM zanfield_users WHERE id = ? AND phone <> '0712085115'", id);
-        return Map.of("message", "Mtumiaji amefutwa");
+    public Map<String,Object> changePassword(@RequestHeader(value="Authorization",required=false) String auth,
+                                             @RequestBody Map<String,Object> body){
+        var user=requireUser(auth);
+        if(user==null) return error("Ingia kwanza");
+        if(str(body,"newPassword").length()<6) return error("Password mpya iwe herufi 6 au zaidi");
+        String stored=jdbc.queryForObject("SELECT password_hash FROM users WHERE id=?",String.class,user.get("id"));
+        if(!checkPassword(str(body,"oldPassword"),stored)) return error("Password ya zamani si sahihi");
+        jdbc.update("UPDATE users SET password_hash=? WHERE id=?",hashPassword(str(body,"newPassword")),user.get("id"));
+        return Map.of("message","Password imebadilishwa");
     }
 
     @GetMapping("/products")
-    public Object getProducts() {
-        return jdbc.queryForList(
-                "SELECT id, name, category, price, old_price, stock, icon, image, description " +
-                "FROM zanfield_products WHERE active = TRUE ORDER BY category, price");
+    public Object products(@RequestHeader(value="Authorization",required=false) String auth){
+        if(blockedByLock(requireUser(auth))) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
+        return jdbc.queryForList("SELECT * FROM products ORDER BY id DESC");
     }
 
-    private Map<String, Object> validateProduct(Map<String, Object> body) {
-        String name = cleanText(body.get("name"), 150);
-        String category = cleanText(body.getOrDefault("category", "Bidhaa"), 80);
-        String icon = cleanText(body.getOrDefault("icon", "🛒"), 10);
-        String image = cleanText(body.getOrDefault("image", ""), 1000);
-        String description = cleanText(body.getOrDefault("description", ""), 500);
-        long price = toLong(body.getOrDefault("price", "0"));
-        long oldPrice = toLong(body.getOrDefault("oldPrice", "0"));
-        int stock = toInt(body.getOrDefault("stock", "0"));
-        if (name.length() < 2) return Map.of("error", "Weka jina la bidhaa");
-        if (price <= 0 || price > 100000000) return Map.of("error", "Bei si sahihi");
-        if (oldPrice < 0 || stock < 0 || stock > 100000) return Map.of("error", "Bei ya zamani au stock si sahihi");
-        if (!image.isEmpty() && !image.startsWith("https://")) {
-            return Map.of("error", "Link ya picha ianze na https://");
-        }
-        Map<String, Object> p = new HashMap<>();
-        p.put("name", name); p.put("category", category.isEmpty() ? "Bidhaa" : category);
-        p.put("icon", icon.isEmpty() ? "🛒" : icon); p.put("image", image);
-        p.put("description", description); p.put("price", price);
-        p.put("oldPrice", oldPrice); p.put("stock", stock);
-        return p;
+    private Map<String,Object> validateProduct(Map<String,Object> body){
+        String image=str(body,"image");
+        if(str(body,"name").length()<2) return error("Weka jina la bidhaa");
+        if(num(body,"price")<=0) return error("Bei si sahihi");
+        if(num(body,"stock")<0) return error("Stock si sahihi");
+        if(!image.isEmpty()&&!image.startsWith("https://")&&!image.startsWith("data:[STRIPPED] return error("Picha si sahihi");
+        if(image.length()>2_800_000) return error("Picha ni kubwa sana");
+        return null;
     }
 
     @PostMapping("/products")
-    public Map<String, Object> createProduct(@RequestBody Map<String, Object> body,
-            HttpServletRequest request) {
-        if (!isStaff(currentUser(request))) return Map.of("error", "Huna ruhusa");
-        Map<String, Object> p = validateProduct(body);
-        if (p.containsKey("error")) return p;
-        jdbc.update("INSERT INTO zanfield_products(name, category, price, old_price, stock, icon, image, description) VALUES (?,?,?,?,?,?,?,?)",
-                p.get("name"), p.get("category"), p.get("price"), p.get("oldPrice"),
-                p.get("stock"), p.get("icon"), p.get("image"), p.get("description"));
-        return Map.of("message", "Bidhaa imeongezwa");
+    public Map<String,Object> addProduct(@RequestHeader(value="Authorization",required=false) String auth,
+                                         @RequestBody Map<String,Object> body){
+        var user=requireUser(auth);
+        if(!isStaff(user)) return error("Huna ruhusa");
+        if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
+        var invalid=validateProduct(body); if(invalid!=null) return invalid;
+        jdbc.update("INSERT INTO products (name,category,price,old_price,stock,icon,image,description) VALUES (?,?,?,?,?,?,?,?)",
+            str(body,"name"),str(body,"category").isBlank()?"Bidhaa":str(body,"category"),
+            num(body,"price"),num(body,"oldPrice"),num(body,"stock"),
+            str(body,"icon").isBlank()?"🛒":str(body,"icon"),str(body,"image"),str(body,"description"));
+        return Map.of("message","Bidhaa imeongezwa");
     }
 
     @PutMapping("/products/{id}")
-    public Map<String, Object> updateProduct(@PathVariable long id,
-            @RequestBody Map<String, Object> body, HttpServletRequest request) {
-        if (!isStaff(currentUser(request))) return Map.of("error", "Huna ruhusa");
-        Map<String, Object> p = validateProduct(body);
-        if (p.containsKey("error")) return p;
-        jdbc.update("UPDATE zanfield_products SET name=?, category=?, price=?, old_price=?, stock=?, icon=?, image=?, description=? WHERE id=?",
-                p.get("name"), p.get("category"), p.get("price"), p.get("oldPrice"),
-                p.get("stock"), p.get("icon"), p.get("image"), p.get("description"), id);
-        return Map.of("message", "Bidhaa imebadilishwa");
+    public Map<String,Object> updateProduct(@RequestHeader(value="Authorization",required=false) String auth,
+                                            @PathVariable long id,@RequestBody Map<String,Object> body){
+        var user=requireUser(auth);
+        if(!isStaff(user)) return error("Huna ruhusa");
+        if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
+        var invalid=validateProduct(body); if(invalid!=null) return invalid;
+        int changed=jdbc.update("UPDATE products SET name=?,category=?,price=?,old_price=?,stock=?,icon=?,image=?,description=? WHERE id=?",
+            str(body,"name"),str(body,"category").isBlank()?"Bidhaa":str(body,"category"),
+            num(body,"price"),num(body,"oldPrice"),num(body,"stock"),
+            str(body,"icon").isBlank()?"🛒":str(body,"icon"),str(body,"image"),str(body,"description"),id);
+        return changed==0?error("Bidhaa haikupatikana"):Map.of("message","Bidhaa imebadilishwa");
     }
 
     @DeleteMapping("/products/{id}")
-    public Map<String, Object> deleteProduct(@PathVariable long id, HttpServletRequest request) {
-        if (!isOwner(currentUser(request))) return Map.of("error", "Mmiliki tu anaweza kufuta bidhaa");
-        jdbc.update("UPDATE zanfield_products SET active = FALSE WHERE id = ?", id);
-        return Map.of("message", "Bidhaa imefutwa");
-    }
-
-    @Transactional
-    @PostMapping("/orders")
-    public Map<String, Object> createOrder(@RequestBody Map<String, Object> body,
-            HttpServletRequest request) {
-        Map<String, Object> user = currentUser(request);
-        String name = cleanText(body.get("name"), 100);
-        String phone = cleanPhone(String.valueOf(body.getOrDefault("phone", "")));
-        String address = cleanText(body.get("address"), 300);
-        String note = cleanText(body.getOrDefault("note", ""), 500);
-        String screenshot = String.valueOf(body.getOrDefault("paymentScreenshot", "")).trim();
-        if (name.length() < 3) return Map.of("error", "Weka jina kamili");
-        if (!validPhone(phone)) return Map.of("error", "Namba ya simu si sahihi");
-        if (address.length() < 3) return Map.of("error", "Weka mahali pa kufikishiwa");
-        if (screenshot.isEmpty()) return Map.of("error", "Pakia screenshot ya malipo kwanza");
-        if (screenshot.length() > 3000000 || !SCREENSHOT.matcher(screenshot).matches()) {
-            return Map.of("error", "Screenshot si sahihi au ni kubwa sana");
-        }
-        Object rawItems = body.get("items");
-        if (!(rawItems instanceof List) || ((List<?>) rawItems).isEmpty()) {
-            return Map.of("error", "Chagua bidhaa kwanza");
-        }
-        List<?> requested = (List<?>) rawItems;
-        if (requested.size() > 50) return Map.of("error", "Bidhaa ni nyingi sana");
-        long total = 0;
-        List<String> lines = new ArrayList<>();
-        for (Object raw : requested) {
-            if (!(raw instanceof Map)) return Map.of("error", "Bidhaa si sahihi");
-            Map<?, ?> item = (Map<?, ?>) raw;
-            long productId = toLong(item.get("productId"));
-            int qty = toInt(item.get("qty"));
-            if (qty < 1 || qty > 100) return Map.of("error", "Idadi ya bidhaa si sahihi");
-            List<Map<String, Object>> found = jdbc.queryForList(
-                    "SELECT id, name, price, stock FROM zanfield_products " +
-                    "WHERE id = ? AND active = TRUE FOR UPDATE", productId);
-            if (found.isEmpty()) return Map.of("error", "Bidhaa haipo");
-            Map<String, Object> product = found.get(0);
-            int stock = toInt(product.get("stock"));
-            if (stock < qty) {
-                return Map.of("error", product.get("name") + " imebaki " + stock + " tu");
-            }
-            long price = toLong(product.get("price"));
-            total += price * qty;
-            lines.add(product.get("name") + " × " + qty + " = Tsh " + String.format("%,d", price * qty));
-            jdbc.update("UPDATE zanfield_products SET stock = stock - ? WHERE id = ?", qty, productId);
-        }
-        List<Map<String, Object>> inserted = jdbc.queryForList(
-                "INSERT INTO zanfield_orders(user_id, name, phone, address, note, items, total, payment_screenshot) " +
-                "VALUES (?,?,?,?,?,?,?,?) RETURNING id",
-                user == null ? null : user.get("id"), name, phone, address, note,
-                String.join("\n", lines), total, screenshot);
-        Map<String, Object> result = new HashMap<>();
-        result.put("message", "Order imepokelewa");
-        result.put("orderId", inserted.get(0).get("id"));
-        result.put("total", total);
-        result.put("items", String.join("\n", lines));
-        return result;
+    public Map<String,Object> deleteProduct(@RequestHeader(value="Authorization",required=false) String auth,
+                                            @PathVariable long id){
+        if(!isOwner(requireUser(auth))) return error("Huna ruhusa");
+        jdbc.update("DELETE FROM products WHERE id=?",id);
+        return Map.of("message","Bidhaa imefutwa");
     }
 
     @GetMapping("/orders")
-    public Object getOrders(HttpServletRequest request) {
-        Map<String, Object> user = currentUser(request);
-        if (user == null) return Map.of("error", "Ingia kwanza");
-        String select = "SELECT id, name, phone, address, note, items, total, status, payment_screenshot, created_at FROM zanfield_orders ";
-        if (isStaff(user)) {
-            return jdbc.queryForList(select + "ORDER BY id DESC");
-        }
-        return jdbc.queryForList(select + "WHERE user_id = ? OR phone = ? ORDER BY id DESC",
-                user.get("id"), user.get("phone"));
+    public Object orders(@RequestHeader(value="Authorization",required=false) String auth){
+        var user=requireUser(auth);
+        if(user==null) return error("Ingia kwanza");
+        if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
+        if(isStaff(user)) return jdbc.queryForList("SELECT * FROM orders ORDER BY id DESC");
+        return jdbc.queryForList("SELECT * FROM orders WHERE user_id=? ORDER BY id DESC",user.get("id"));
     }
 
-    @GetMapping("/reports")
-    public Object getReport(HttpServletRequest request) {
-        Map<String, Object> user = currentUser(request);
-        if (user == null) return Map.of("error", "Ingia kwanza");
-        String where = isStaff(user) ? "" : "WHERE user_id = ? OR phone = ?";
-        Object[] args = isStaff(user) ? new Object[]{} : new Object[]{user.get("id"), user.get("phone")};
-        Map<String, Object> report = new HashMap<>();
-        report.put("summary", jdbc.queryForList(
-                "SELECT COUNT(*) AS orders, COALESCE(SUM(total),0) AS total, " +
-                "COALESCE(AVG(total),0) AS average FROM zanfield_orders " + where, args));
-        report.put("byStatus", jdbc.queryForList(
-                "SELECT status, COUNT(*) AS orders, COALESCE(SUM(total),0) AS total " +
-                "FROM zanfield_orders " + where + " GROUP BY status ORDER BY total DESC", args));
-        report.put("byDay", jdbc.queryForList(
-                "SELECT DATE(created_at) AS day, COUNT(*) AS orders, COALESCE(SUM(total),0) AS total " +
-                "FROM zanfield_orders " + where + " GROUP BY DATE(created_at) ORDER BY day DESC LIMIT 30", args));
-        return report;
+    @PostMapping("/orders") @Transactional
+    public Map<String,Object> createOrder(@RequestHeader(value="Authorization",required=false) String auth,
+                                          @RequestBody Map<String,Object> body){
+        var user=requireUser(auth);
+        if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
+        String name=str(body,"name"), phone=normalizePhone(str(body,"phone")),
+               address=str(body,"address"), note=str(body,"note"), screenshot=str(body,"paymentScreenshot");
+        if(name.length()<3) return error("Weka jina lako kamili");
+        if(!validPhone(phone)) return error("Namba ya simu si sahihi");
+        if(address.length()<3) return error("Weka mahali pa kufikishiwa");
+        if(!screenshot.startsWith("data:[STRIPPED] return error("Pakia screenshot ya malipo kwanza");
+        if(screenshot.length()>2_800_000) return error("Screenshot ni kubwa sana");
+        if(!(body.get("items") instanceof List<?> items)||items.isEmpty()) return error("Chagua bidhaa kwanza");
+
+        long total=0; StringBuilder text=new StringBuilder();
+        for(Object o:items){
+            if(!(o instanceof Map<?,?> raw)) return error("Bidhaa si sahihi");
+            @SuppressWarnings("unchecked") Map<String,Object> item=(Map<String,Object>)raw;
+            long productId=num(item,"productId"), qty=num(item,"qty");
+            if(qty<=0) return error("Idadi si sahihi");
+            var rows=jdbc.queryForList("SELECT id,name,price,stock FROM products WHERE id=? FOR UPDATE",productId);
+            if(rows.isEmpty()) return error("Bidhaa haikupatikana");
+            var p=rows.get(0);
+            long stock=((Number)p.get("stock")).longValue(), price=((Number)p.get("price")).longValue();
+            if(qty>stock) return error(p.get("name")+" imebaki "+stock+" tu");
+            jdbc.update("UPDATE products SET stock=stock-? WHERE id=?",qty,productId);
+            total+=price*qty;
+            text.append(p.get("name")).append(" x").append(qty)
+                .append(" = Tsh ").append(String.format("%,d",price*qty)).append("\n");
+        }
+        Long orderId=jdbc.queryForObject(
+            "INSERT INTO orders (user_id,name,phone,address,note,items,total,status,payment_screenshot) VALUES (?,?,?,?,?,?,?,'MPYA',?) RETURNING id",
+            Long.class,user==null?null:user.get("id"),name,phone,address,note,text.toString().trim(),total,screenshot);
+        Map<String,Object> out=new HashMap<>();
+        out.put("message","Order imepokelewa"); out.put("orderId",orderId);
+        out.put("items",text.toString().trim()); out.put("total",total);
+        return out;
     }
 
     @PutMapping("/orders/{id}/status")
-    public Map<String, Object> updateStatus(@PathVariable long id,
-            @RequestBody Map<String, Object> body, HttpServletRequest request) {
-        if (!isStaff(currentUser(request))) return Map.of("error", "Huna ruhusa");
-        String status = String.valueOf(body.getOrDefault("status", "MPYA")).trim();
-        if (!List.of("MPYA", "IMELIPWA", "INASAFIRISHWA", "IMEFIKA", "IMEFUTWA").contains(status)) {
-            return Map.of("error", "Status si sahihi");
-        }
-        jdbc.update("UPDATE zanfield_orders SET status = ? WHERE id = ?", status, id);
-        return Map.of("message", "Status imebadilishwa");
+    public Map<String,Object> updateStatus(@RequestHeader(value="Authorization",required=false) String auth,
+                                           @PathVariable long id,@RequestBody Map<String,Object> body){
+        var user=requireUser(auth);
+        if(!isStaff(user)) return error("Huna ruhusa");
+        if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
+        String status=str(body,"status");
+        if(!List.of("MPYA","IMELIPWA","INASAFIRISHWA","IMEFIKA","IMEFUTWA").contains(status))
+            return error("Status si sahihi");
+        jdbc.update("UPDATE orders SET status=? WHERE id=?",status,id);
+        return Map.of("message","Status imebadilishwa");
     }
 
     @DeleteMapping("/orders/{id}")
-    public Map<String, Object> deleteOrder(@PathVariable long id, HttpServletRequest request) {
-        if (!isOwner(currentUser(request))) return Map.of("error", "Mmiliki tu anaweza kufuta order");
-        jdbc.update("DELETE FROM zanfield_orders WHERE id = ?", id);
-        return Map.of("message", "Order imefutwa");
+    public Map<String,Object> deleteOrder(@RequestHeader(value="Authorization",required=false) String auth,
+                                          @PathVariable long id){
+        if(!isOwner(requireUser(auth))) return error("Huna ruhusa");
+        jdbc.update("DELETE FROM orders WHERE id=?",id);
+        return Map.of("message","Order imefutwa");
     }
 
     @DeleteMapping("/orders")
-    public Map<String, Object> deleteAllOrders(HttpServletRequest request) {
-        if (!isOwner(currentUser(request))) return Map.of("error", "Mmiliki tu anaweza kufuta order zote");
-        jdbc.update("DELETE FROM zanfield_orders");
-        return Map.of("message", "Order zote zimefutwa");
+    public Map<String,Object> deleteAllOrders(@RequestHeader(value="Authorization",required=false) String auth){
+        if(!isOwner(requireUser(auth))) return error("Huna ruhusa");
+        jdbc.update("DELETE FROM orders");
+        return Map.of("message","Order zote zimefutwa");
+    }
+
+    @GetMapping("/reports")
+    public Map<String,Object> reports(@RequestHeader(value="Authorization",required=false) String auth){
+        var user=requireUser(auth);
+        if(user==null) return error("Ingia kwanza");
+        if(blockedByLock(user)) return error("Mfumo umefungwa, lipa ada ya mfumo kwanza");
+        boolean staff=isStaff(user);
+        String where=staff?"WHERE status<>'IMEFUTWA'":"WHERE user_id=? AND status<>'IMEFUTWA'";
+        Object[] args=staff?new Object[]{}:new Object[]{user.get("id")};
+        Map<String,Object> out=new HashMap<>();
+        out.put("summary",jdbc.queryForList("SELECT COUNT(*) AS orders,COALESCE(SUM(total),0) AS total,COALESCE(AVG(total),0) AS average FROM orders "+where,args));
+        out.put("byStatus",jdbc.queryForList("SELECT status,COUNT(*) AS orders,COALESCE(SUM(total),0) AS total FROM orders "+where+" GROUP BY status ORDER BY status",args));
+        out.put("byDay",jdbc.queryForList("SELECT DATE(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total),0) AS total FROM orders "+where+" GROUP BY DATE(created_at) ORDER BY day DESC LIMIT 30",args));
+        return out;
+    }
+
+    @GetMapping("/users")
+    public Object users(@RequestHeader(value="Authorization",required=false) String auth){
+        if(!isSystemOwner(requireUser(auth))) return error("Huna ruhusa, hii ni ya mmiliki wa mfumo tu");
+        return jdbc.queryForList(
+            "SELECT u.id,u.name,u.phone,u.role,u.is_blocked,u.last_seen," +
+            "(u.last_seen IS NOT NULL AND u.last_seen > NOW() - INTERVAL '2 minutes' " +
+            "AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=u.id)) AS online " +
+            "FROM users u ORDER BY online DESC,u.id");
+    }
+
+    @PostMapping("/users")
+    public Map<String,Object> addUser(@RequestHeader(value="Authorization",required=false) String auth,
+                                      @RequestBody Map<String,Object> body){
+        if(!isOwner(requireUser(auth))) return error("Huna ruhusa");
+        String name=str(body,"name"), phone=normalizePhone(str(body,"phone")),
+               password=str(body,"password"), role=str(body,"role");
+        if(!List.of("OWNER","SELLER","CUSTOMER").contains(role)) role="SELLER";
+        if(name.length()<3) return error("Weka jina kamili");
+        if(!validPhone(phone)) return error("Namba ya simu si sahihi");
+        if(password.length()<6) return error("Password iwe herufi 6 au zaidi");
+        if(!jdbc.queryForList("SELECT id FROM users WHERE phone=?",phone).isEmpty())
+            return error("Namba hii tayari ipo");
+        jdbc.update("INSERT INTO users (name,phone,password_hash,role) VALUES (?,?,?,?)",
+            name,phone,hashPassword(password),role);
+        return Map.of("message","Mtumiaji ameongezwa");
+    }
+
+    @PutMapping("/users/{id}/block")
+    public Map<String,Object> blockUser(@RequestHeader(value="Authorization",required=false) String auth,
+                                        @PathVariable long id,@RequestBody Map<String,Object> body){
+        var user=requireUser(auth);
+        if(!isSystemOwner(user)) return error("Huna ruhusa, hii ni ya mmiliki wa mfumo tu");
+        if(((Number)user.get("id")).longValue()==id) return error("Huwezi kujiblock mwenyewe");
+        var rows=jdbc.queryForList("SELECT name,role FROM users WHERE id=?",id);
+        if(rows.isEmpty()) return error("Mtumiaji hakupatikana");
+        if("SYSTEM_OWNER".equals(rows.get(0).get("role"))) return error("Mmiliki wa mfumo hawezi kublandiwa");
+        boolean blocked=Boolean.TRUE.equals(body.get("blocked"));
+        jdbc.update("UPDATE users SET is_blocked=? WHERE id=?",blocked,id);
+        if(blocked) jdbc.update("DELETE FROM sessions WHERE user_id=?",id);
+        return Map.of("message",blocked?rows.get(0).get("name")+" ameblandiwa 🚫"
+                                        :rows.get(0).get("name")+" amefunguliwa ✅");
+    }
+
+    @DeleteMapping("/users/{id}")
+    public Map<String,Object> deleteUser(@RequestHeader(value="Authorization",required=false) String auth,
+                                         @PathVariable long id){
+        var user=requireUser(auth);
+        if(!isSystemOwner(user)) return error("Huna ruhusa, hii ni ya mmiliki wa mfumo tu");
+        if(((Number)user.get("id")).longValue()==id) return error("Huwezi kujifuta mwenyewe");
+        var rows=jdbc.queryForList("SELECT role FROM users WHERE id=?",id);
+        if(!rows.isEmpty()&&"SYSTEM_OWNER".equals(rows.get(0).get("role")))
+            return error("Mmiliki wa mfumo hawezi kufutwa");
+        jdbc.update("DELETE FROM users WHERE id=?",id);
+        return Map.of("message","Mtumiaji amefutwa");
     }
 }
